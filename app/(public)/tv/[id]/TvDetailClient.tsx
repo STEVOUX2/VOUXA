@@ -138,9 +138,12 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
     if (!currentUserId) { setAuthOpen(true); return; }
     if (!tv) return;
     setWatchPartyLoading(true);
-    // Find the first default server
+    let tpl = initialServers[0]?.url_template || '';
+    if (tpl.includes('cinesrc')) {
+      tpl = tpl.replace('cinesrc.com', 'cinesrc.st').replace('/{s}/{e}', '?s={s}&e={e}').replace('?tmdb={id}&season={s}&episode={e}', '/{id}?s={s}&e={e}');
+    }
     const serverUrl = initialServers.length > 0 
-      ? (initialServers[0].url_template ? initialServers[0].url_template.replace('{id}', tv.id).replace('{s}', '1').replace('{e}', '1') : initialServers[0].embed_url)
+      ? (tpl ? tpl.replace('{tmdb_id}', tv.id).replace('{id}', tv.id).replace('{season}', '1').replace('{episode}', '1').replace('{s}', '1').replace('{e}', '1') : initialServers[0].embed_url)
       : `https://vidsrc.to/embed/tv/${tv.id}/1/1`;
     const res = await createWatchParty(tv.id, 'tv', tv.name, tv.poster_path || '', serverUrl);
     setWatchPartyLoading(false);
@@ -553,10 +556,18 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
                 const server = initialServers[selectedServerIndex];
                 if (!server) return '';
                 let template = server.url_template.replace('cinesrc.com', 'cinesrc.st');
+                
+                if (template.includes('cinesrc')) {
+                  // Normalize legacy cinesrc templates to the correct format
+                  template = template.replace('/{s}/{e}', '?s={s}&e={e}').replace('?tmdb={id}&season={s}&episode={e}', '/{id}?s={s}&e={e}');
+                }
+
                 if (server.media_type === 'general') {
                   template = template.replace('/movie/', '/tv/').replace('type=movie', 'type=tv').replace('movie?tmdb=', 'tv?tmdb=');
-                  if (!template.includes('{s}') && !template.includes('{e}')) {
-                    if (template.includes('?')) {
+                  if (!template.includes('{s}') && !template.includes('{e}') && !template.includes('{season}') && !template.includes('{episode}')) {
+                    if (template.includes('cinesrc')) {
+                      template += template.includes('?') ? '&s={s}&e={e}' : '?s={s}&e={e}';
+                    } else if (template.includes('?')) {
                       template += '&season={s}&episode={e}';
                     } else {
                       template += '/{s}/{e}';
@@ -564,7 +575,10 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
                   }
                 }
                 const finalUrl = template
+                  .replace('{tmdb_id}', tv.id)
                   .replace('{id}', tv.id)
+                  .replace('{season}', watchEpisode?.s?.toString() || '1')
+                  .replace('{episode}', watchEpisode?.e?.toString() || '1')
                   .replace('{s}', watchEpisode?.s?.toString() || '1')
                   .replace('{e}', watchEpisode?.e?.toString() || '1');
                 return startSeconds > 0 

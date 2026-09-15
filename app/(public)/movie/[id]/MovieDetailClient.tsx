@@ -148,7 +148,7 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
     if (!movie || !currentUserId) { setAuthOpen(true); return; }
     setWatchPartyLoading(true);
     const serverUrl = initialServers?.[0]
-      ? initialServers[0].url_template?.replace('{id}', movie.id) || initialServers[0].embed_url || ''
+      ? initialServers[0].url_template?.replace('{id}', movie.id).replace('{tmdb_id}', movie.id) || initialServers[0].embed_url || ''
       : `https://vidsrc.to/embed/movie/${movie.id}`;
     const res = await createWatchParty(movie.id, 'movie', movie.title, movie.poster_path || '', serverUrl);
     setWatchPartyLoading(false);
@@ -826,7 +826,7 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
               key={selectedServerIndex}
               src={(() => {
                 const template = initialServers[selectedServerIndex]?.url_template || '';
-                let finalUrl = template.replace('{id}', movie.tmdb_id || movie.id);
+                let finalUrl = template.replace('{id}', movie.tmdb_id || movie.id).replace('{tmdb_id}', movie.tmdb_id || movie.id);
                 finalUrl = finalUrl.replace('cinesrc.com', 'cinesrc.st');
                 if (!finalUrl) return '';
                 return startSeconds > 0 

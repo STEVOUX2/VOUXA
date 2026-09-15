@@ -67,9 +67,10 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
   }, []);
   
   const getInitialServer = () => {
+    if (party.server_url) return party.server_url;
     const defaultServer = initialServers.find(s => s.name.toLowerCase().includes('cinesrc'));
     if (defaultServer) {
-      if (defaultServer.url_template) return defaultServer.url_template.replace('{id}', party.movie_id);
+      if (defaultServer.url_template) return defaultServer.url_template.replace('{id}', party.movie_id).replace('{tmdb_id}', party.movie_id);
       return defaultServer.embed_url;
     }
     return '';
