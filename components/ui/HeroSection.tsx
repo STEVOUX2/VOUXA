@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Image from 'next/image';
 import Link from 'next/link';
+import actionStyles from './MediaActions.module.css';
 import { Movie } from './MovieCard';
 
 interface HeroSectionProps {
@@ -304,12 +305,12 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
 
             {/* Buttons */}
             <div className="hero-buttons">
-              <Link href={movie.media_type === 'tv' ? `/tv/${movie.id}?play=true` : `/movie/${movie.id}?play=true`} style={{
+              <Link className={actionStyles.play} href={movie.media_type === 'tv' ? `/tv/${movie.id}?play=true` : `/movie/${movie.id}?play=true`} style={{
                 display: 'inline-flex', alignItems: 'center', gap: '8px',
                 background: 'linear-gradient(90deg, #ECE8DD, #F9F6EE)',
                 color: '#080808', fontFamily: 'Inter, system-ui, sans-serif',
-                fontWeight: 700, fontSize: '14px', letterSpacing: '0.02em',
-                padding: '12px 28px', borderRadius: '999px', textDecoration: 'none',
+                fontWeight: 700, fontSize: '16px', letterSpacing: '0.02em',
+                padding: '16px 48px', borderRadius: '999px', textDecoration: 'none',
                 whiteSpace: 'nowrap', boxShadow: '0 6px 18px rgba(123,16,22,0.12)',
                 border: '1px solid rgba(255,255,255,0.06)',
                 transition: 'opacity 0.25s, transform 0.25s cubic-bezier(.22,1,.36,1)',
@@ -317,7 +318,7 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
                 onMouseEnter={e => { e.currentTarget.style.opacity='0.88'; e.currentTarget.style.transform='translateY(-2px)'; }}
                 onMouseLeave={e => { e.currentTarget.style.opacity='1'; e.currentTarget.style.transform='translateY(0)'; }}
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="#080808"><path d="M8 5v14l11-7z"/></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="#080808"><path d="M8 5v14l11-7z"/></svg>
                 Play Now
               </Link>
 

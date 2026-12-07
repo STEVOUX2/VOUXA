@@ -81,6 +81,12 @@ function SearchResults() {
       <div style={{ position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)', width: '100vw', height: '600px', background: 'radial-gradient(100% 100% at 50% 0%, rgba(123,16,22,0.15) 0%, transparent 100%)', pointerEvents: 'none', zIndex: 0 }} />
 
       <style>{`
+        .results-search-form{display:flex;max-width:700px;margin:0 auto 24px;background:#171719;border:1px solid #ffffff20;border-radius:14px;overflow:hidden}
+        .results-search-form input{flex:1;min-width:0;padding:14px 16px;background:transparent;border:0;color:#eee;font-size:16px;outline:none}
+        .results-search-form button{width:52px;display:grid;place-items:center;background:#8f1727;border:0;color:white;cursor:pointer}
+        .results-search-form:focus-within{outline:2px solid #dc7887;outline-offset:2px}
+        .search-grid>*,.search-filter-grid>*{min-width:0;max-width:100%}
+        .search-grid .home-media-card{width:100%!important;min-width:0}
         .search-container {
           padding: 120px 64px 80px;
         }
@@ -110,13 +116,23 @@ function SearchResults() {
           border-color: rgba(123,16,22,0.6) !important;
           background: rgba(123,16,22,0.05) !important;
         }
-        @media (max-width: 768px) {
-          .search-container {
-            padding: 100px 16px 60px;
-          }
-          .glass-panel {
-            padding: 24px 16px;
-          }
+        @media (max-width: 850px) {
+          .search-container {padding:32px 18px calc(110px + env(safe-area-inset-bottom));max-width:100%;box-sizing:border-box}
+          .search-container .search-header{margin-bottom:24px!important;text-align:left}
+          .search-header h1{font-size:30px!important;line-height:1.15;letter-spacing:-.04em!important}
+          .search-header p{font-size:13px!important;line-height:1.5}
+          .search-tabs{gap:8px!important;margin-bottom:24px!important}
+          .search-tabs button{flex:1;min-width:0;justify-content:center;padding:12px 8px!important;font-size:12px!important;min-height:46px;border-radius:12px!important;white-space:nowrap}
+          .search-tabs svg,.mood-buttons svg{flex-shrink:0;width:16px;height:16px}
+          .mood-label{text-align:left}
+          .mood-buttons{justify-content:flex-start;gap:8px!important}
+          .mood-buttons button{padding:10px 12px!important;font-size:12px!important;min-height:40px}
+          .glass-panel{padding:18px 14px;margin-bottom:24px}
+          .search-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important}
+          .search-filter-grid input,.search-filter-grid select{font-size:16px!important;box-sizing:border-box;min-width:0}
+          .search-grid.search-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:16px 12px!important}
+          .search-grid{gap:20px 12px!important}
+          .search-grid .mc-title{white-space:normal!important;overflow-wrap:anywhere;font-size:13px!important}
         }
       `}</style>
 
@@ -126,6 +142,11 @@ function SearchResults() {
           <h1 className="gradient-text" style={{ fontSize: '48px', fontWeight: 900, margin: '0 0 12px 0', letterSpacing: '-0.03em' }}>Search & Discover</h1>
           <p style={{ color: '#7E7E7E', fontSize: '16px', margin: 0, fontWeight: 500 }}>Find your next favorite movie or show.</p>
         </div>
+
+        <form action="/search" role="search" className="results-search-form">
+          <input key={query} type="search" name="q" defaultValue={query} placeholder="Search movies and TV shows" aria-label="Search movies and TV shows" required />
+          <button type="submit" aria-label="Search"><Search size={20} /></button>
+        </form>
 
         {/* Mode Toggle */}
         <div style={{ display: 'flex', gap: '16px', marginBottom: '40px' }} className="search-tabs">
@@ -153,7 +174,7 @@ function SearchResults() {
         {(showFilters || activeMode === 'discover') && (
           <div className="glass-panel">
             <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#F2F2F0', marginBottom: '16px' }}>Advanced Filters</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '16px' }}>
+            <div className="search-filter-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '16px' }}>
               <div>
                 <label style={labelStyle}>Genre</label>
                 <select value={selectedGenre || ''} onChange={e => setSelectedGenre(e.target.value ? Number(e.target.value) : null)} style={{ ...inputStyle }}>
@@ -187,7 +208,7 @@ function SearchResults() {
 
         {/* Results */}
         {loading ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '20px' }}>
+          <div className="search-grid search-skeleton" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '20px' }}>
             {Array.from({ length: 12 }).map((_, i) => (
               <div key={i} style={{ aspectRatio: '2/3', background: '#171717', borderRadius: '10px', animation: 'pulse 1.5s infinite' }} />
             ))}
@@ -204,10 +225,10 @@ function SearchResults() {
               }
               @media (max-width: 600px) {
                 .search-grid {
-                  grid-template-columns: repeat(3, 1fr) !important;
+                  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
                   gap: 16px 8px !important;
                   justify-content: center;
-                  justify-items: center;
+                  justify-items: stretch;
                 }
               }
             `}</style>

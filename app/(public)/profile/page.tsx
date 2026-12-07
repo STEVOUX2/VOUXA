@@ -8,7 +8,8 @@ export const metadata = {
   title: 'My Profile | VOUXA',
 };
 
-export default async function ProfilePage() {
+export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const initialTab = (await searchParams).tab === 'settings' ? 'settings' : 'overview';
   const session = await auth();
   if (!session?.user) redirect('/auth/signin');
 
@@ -58,6 +59,8 @@ export default async function ProfilePage() {
   return (
     <div style={{ background: '#080808', minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif' }}>
       <ProfileClient
+        key={initialTab}
+        initialTab={initialTab}
         user={user}
         profile={profile}
         preferences={preferences}

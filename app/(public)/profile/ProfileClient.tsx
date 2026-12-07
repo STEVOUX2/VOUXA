@@ -9,6 +9,7 @@ import { logout } from '@/app/auth/actions';
 import * as LucideIcons from 'lucide-react';
 
 interface ProfileProps {
+  initialTab?: 'overview' | 'settings';
   user: any;
   profile: any;
   preferences: any;
@@ -20,9 +21,9 @@ interface ProfileProps {
   initialReviews?: any[];
 }
 
-export function ProfileClient({ user, profile, preferences, totalWatchedCount, totalWatchMinutes, movieCount, tvCount, achievementsData, initialReviews = [] }: ProfileProps) {
+export function ProfileClient({ user, profile, preferences, totalWatchedCount, totalWatchMinutes, movieCount, tvCount, achievementsData, initialReviews = [], initialTab = 'overview' }: ProfileProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<'overview' | 'goals' | 'reviews' | 'settings' | 'preferences'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'goals' | 'reviews' | 'settings' | 'preferences'>(initialTab);
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [prefsLoading, setPrefsLoading] = useState(false);

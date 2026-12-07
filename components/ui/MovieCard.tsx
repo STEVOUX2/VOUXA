@@ -113,6 +113,7 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
 
   return (
     <motion.div
+      className={`home-media-card ${isLandscape ? 'landscape-card' : ''}`}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, delay: Math.min(index * 0.04, 0.6), ease: [0.22, 1, 0.36, 1] }}
@@ -122,7 +123,7 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
     >
       <Link href={movie.media_type === 'tv' ? `/tv/${movie.id}` : `/movie/${movie.id}`} style={{ textDecoration: 'none', display: 'block' }}>
         {/* Card image area */}
-        <div
+        <div className="media-image"
           style={{
             position: 'relative',
             width: '100%',

@@ -1,6 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { MobileHomeHeader } from '@/components/ui/MobileHomeHeader';
+import homeStyles from '@/components/ui/MobileHome.module.css';
+import { CategoryNavigation } from '@/components/ui/CategoryNavigation';
 import { HeroSection } from '@/components/ui/HeroSection';
 import { CategoryRow } from '@/components/ui/CategoryRow';
 import { MovieCard } from '@/components/ui/MovieCard';
@@ -223,8 +227,10 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
   }
 
   return (
-    <div style={{ background: '#080808', minHeight: '100vh', overflowX: 'hidden' }}>
+    <div className={homeStyles.home} style={{ background: '#080808', minHeight: '100vh', overflowX: 'hidden' }}>
+      <MobileHomeHeader />
       <HeroSection movies={heroMovies} />
+      <div className={homeStyles.desktopCategories}><CategoryNavigation /></div>
 
       <style>{`
         .home-content-wrap {
@@ -279,6 +285,7 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
               <h2 style={{ fontFamily: 'Inter, system-ui, sans-serif', fontWeight: 700, fontSize: '17px', color: '#F2F2F0', margin: 0, letterSpacing: '-0.01em' }}>
                 Continue Watching
               </h2>
+              <Link className="cw-see-all" href="/history">See all ›</Link>
             </div>
             <div className="cw-section-padding" style={{ paddingLeft: '48px', paddingRight: '48px', scrollPaddingInlineStart: '48px', display: 'flex', gap: '16px', overflowX: 'auto', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', scrollSnapType: 'x mandatory' }}>
               <style>{`div::-webkit-scrollbar{display:none;} .cw-card-wrapper { scroll-snap-align: start; }`}</style>
@@ -300,10 +307,10 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
                         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0)', transition: 'background 0.2s' }}
                           onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,0,0,0.45)'}
                           onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0)'}>
-                          <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'rgba(123,16,22,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0, transition: 'opacity 0.2s' }}
+                          <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(123,16,22,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 1, boxShadow: '0 4px 24px #0006' }}
                             onMouseEnter={e => e.currentTarget.style.opacity = '1'}
-                            onMouseLeave={e => e.currentTarget.style.opacity = '0'}>
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="white"><path d="M8 5v14l11-7z"/></svg>
+                            onMouseLeave={e => e.currentTarget.style.opacity = '1'}>
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="white"><path d="M8 5v14l11-7z"/></svg>
                           </div>
                         </div>
                         <div style={{ position: 'absolute', top: '8px', left: '8px', background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(4px)', padding: '3px 8px', borderRadius: '4px', fontSize: '10px', fontWeight: 700, color: '#FFF', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
@@ -311,10 +318,10 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
                         </div>
                       </div>
                       {/* Progress bar */}
-                      <div style={{ height: '4px', background: 'rgba(255,255,255,0.08)' }}>
+                      <div className="cw-progress" style={{ height: '4px', background: 'rgba(255,255,255,0.08)' }}>
                         <div style={{ height: '100%', width: `${Math.max(pct, 2)}%`, background: 'linear-gradient(90deg, #7B1016, #C1252E)', transition: 'width 0.4s' }} />
                       </div>
-                      <div style={{ padding: '12px 14px' }}>
+                      <div className="cw-caption" style={{ padding: '12px 14px' }}>
                         <p style={{ color: '#F2F2F0', fontSize: '13px', fontWeight: 600, margin: '0 0 4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'Inter, sans-serif' }}>{item.title || 'Unknown'}</p>
                         <p style={{ color: '#888', fontSize: '11px', margin: 0, fontFamily: 'Inter, sans-serif' }}>
                           {item.mediaType === 'tv' && item.season && item.episode ? (
@@ -354,7 +361,7 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Trending Now" movies={trendingRow} variant="landscape" showToggles />
+          <CategoryRow title="Trending Now" movies={trendingRow} variant="portrait" showToggles />
         </div>
 
         <div className="home-section" style={{ transition: 'opacity 0.5s', opacity: phase2Done ? 1 : 0.3 }}>

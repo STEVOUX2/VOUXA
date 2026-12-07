@@ -2,9 +2,11 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
+import actionStyles from '@/components/ui/MediaActions.module.css';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { addToWatchlist, removeFromWatchlist, checkWatchlist, logHistory, toggleFavorite, checkFavorite, createWatchParty } from '@/app/actions/user';
+import { PlayerToolbar, ExitPlayerFullscreen } from '@/components/ui/PlayerToolbar';
 import { AuthModal } from '@/components/ui/AuthModal';
 import dynamic from 'next/dynamic';
 
@@ -26,7 +28,6 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
   const [watchMovie, setWatchMovie] = useState(false);
   const [selectedServerIndex, setSelectedServerIndex] = useState(0);
   const [isVirtualFullscreen, setIsVirtualFullscreen] = useState(false);
-  const [showExitBtn, setShowExitBtn] = useState(true);
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
   const [inWatchlist, setInWatchlist] = useState(false);
@@ -39,7 +40,6 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
   const [recommendations, setRecommendations] = useState<any[]>([]);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
-  const [serverDropdownOpen, setServerDropdownOpen] = useState(false);
   
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
@@ -73,14 +73,6 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
   }, [movie, idParam]);
 
   useEffect(() => {
-    if (isVirtualFullscreen) {
-      setShowExitBtn(true);
-      const timer = setTimeout(() => setShowExitBtn(false), 2500);
-      return () => clearTimeout(timer);
-    }
-  }, [isVirtualFullscreen]);
-
-  useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsVirtualFullscreen(false);
@@ -91,6 +83,17 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
+  }, []);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      if (!document.fullscreenElement) {
+        setIsVirtualFullscreen(false);
+        screen.orientation?.unlock?.();
+      }
+    };
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, []);
 
   const enterFullscreen = () => {
@@ -504,28 +507,28 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
             {movie.overview}
           </p>
 
-          <div className="detail-buttons" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <div className={`detail-buttons ${actionStyles.actions}`} style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             {/* Play Button */}
-            <button 
+            <button className={actionStyles.play}
               onClick={() => {
                 if (!currentUserId) { setShowAuthMsg(true); return; }
                 setWatchMovie(true);
               }} 
               style={{
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                background: '#F2F2F0', color: '#080808', fontWeight: 700, fontSize: '13px',
-                height: '42px', padding: '0 28px', borderRadius: '999px', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap',
+                background: '#F2F2F0', color: '#080808', fontWeight: 700, fontSize: '16px',
+                height: '54px', padding: '0 48px', borderRadius: '999px', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap',
                 boxShadow: '0 4px 16px rgba(0,0,0,0.4)', transition: 'all 0.2s',
               }}
               onMouseEnter={e => { e.currentTarget.style.opacity='0.88'; e.currentTarget.style.transform='translateY(-1px)'; }}
               onMouseLeave={e => { e.currentTarget.style.opacity='1'; e.currentTarget.style.transform='translateY(0)'; }}
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="#080808"><path d="M8 5v14l11-7z"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="#080808"><path d="M8 5v14l11-7z"/></svg>
               <span>Play</span>
             </button>
 
             {/* Watchlist Toggle */}
-            <button onClick={handleWatchlistToggle} style={{
+            <button className={actionStyles.secondary} onClick={handleWatchlistToggle} style={{
               width: '42px', height: '42px', borderRadius: '50%', flexShrink: 0,
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               background: inWatchlist ? '#7B1016' : 'rgba(255,255,255,0.06)', 
@@ -558,10 +561,11 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
                   <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
                 </svg>
               )}
-            </button>
+            <span className={actionStyles.mobileName}>My List</span>
+</button>
 
             {/* Favorite Heart Button */}
-            <button onClick={handleFavoriteToggle} style={{
+            <button className={actionStyles.secondary} onClick={handleFavoriteToggle} style={{
               width: '42px', height: '42px', borderRadius: '50%', flexShrink: 0,
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               background: isFavorite ? 'rgba(255,107,107,0.15)' : 'rgba(255,255,255,0.06)',
@@ -576,39 +580,40 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
               <svg width="16" height="16" viewBox="0 0 24 24" fill={isFavorite ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
               </svg>
-            </button>
+            <span className={actionStyles.mobileName}>Favorite</span>
+</button>
 
             {/* Download Button */}
-            <button style={{
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+            <span className={actionStyles.slot}><button className={actionStyles.icon} aria-label="Download" style={{
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0,
               background: 'rgba(15,15,15,0.85)', border: '1px solid rgba(255,255,255,0.14)',
               color: '#B9B9B9', fontWeight: 500, fontSize: '13px',
-              height: '42px', padding: '0 24px', borderRadius: '999px', cursor: 'pointer',
+               cursor: 'pointer',
               backdropFilter: 'blur(8px)', whiteSpace: 'nowrap',
-              transition: 'color 0.2s, border-color 0.2s',
+
             }}
               onMouseEnter={e => { e.currentTarget.style.color='#F2F2F0'; e.currentTarget.style.borderColor='rgba(255,255,255,0.25)'; }}
               onMouseLeave={e => { e.currentTarget.style.color='#B9B9B9'; e.currentTarget.style.borderColor='rgba(255,255,255,0.14)'; }}
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              <span>Download</span>
-            </button>
+              <span className={actionStyles.name} aria-hidden="true">Download</span>
+            </button></span>
 
             {/* Watch Party Button */}
-            <button onClick={handleWatchParty} disabled={watchPartyLoading} style={{
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+            <span className={actionStyles.slot}><button className={actionStyles.icon} aria-label={watchPartyLoading ? 'Creating watch party' : 'Watch Party'} onClick={handleWatchParty} disabled={watchPartyLoading} style={{
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0,
               background: 'rgba(123, 16, 22, 0.15)', border: '1px solid rgba(123, 16, 22, 0.45)',
               color: '#ff6b6b', fontWeight: 600, fontSize: '13px',
-              height: '42px', padding: '0 24px', borderRadius: '999px', cursor: watchPartyLoading ? 'not-allowed' : 'pointer',
+               cursor: watchPartyLoading ? 'not-allowed' : 'pointer',
               backdropFilter: 'blur(8px)', whiteSpace: 'nowrap',
-              transition: 'all 0.2s',
+
             }}
-              onMouseEnter={e => { if(!watchPartyLoading){ e.currentTarget.style.background='rgba(123, 16, 22, 0.35)'; e.currentTarget.style.transform='translateY(-1px)'; } }}
-              onMouseLeave={e => { if(!watchPartyLoading){ e.currentTarget.style.background='rgba(123, 16, 22, 0.15)'; e.currentTarget.style.transform='translateY(0)'; } }}
+              onMouseEnter={e => { if(!watchPartyLoading){ e.currentTarget.style.background='rgba(123, 16, 22, 0.35)'; } }}
+              onMouseLeave={e => { if(!watchPartyLoading){ e.currentTarget.style.background='rgba(123, 16, 22, 0.15)'; } }}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/>
                 <line x1="7" y1="2" x2="7" y2="22"/>
                 <line x1="17" y1="2" x2="17" y2="22"/>
@@ -618,28 +623,10 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
                 <line x1="17" y1="17" x2="22" y2="17"/>
                 <line x1="17" y1="7" x2="22" y2="7"/>
               </svg>
-              <span>{watchPartyLoading ? 'Creating...' : 'Watch Party'}</span>
-            </button>
+              <span className={actionStyles.name} aria-hidden="true">{watchPartyLoading ? 'Creating...' : 'Watch Party'}</span>
+            </button></span>
 
-            {/* Similars Button */}
-            <button style={{
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-              background: 'rgba(15,15,15,0.85)', border: '1px solid rgba(255,255,255,0.14)',
-              color: '#B9B9B9', fontWeight: 500, fontSize: '13px',
-              height: '42px', padding: '0 24px', borderRadius: '999px', cursor: 'pointer',
-              backdropFilter: 'blur(8px)', whiteSpace: 'nowrap',
-              transition: 'color 0.2s, border-color 0.2s',
-            }}
-              onMouseEnter={e => { e.currentTarget.style.color='#F2F2F0'; e.currentTarget.style.borderColor='rgba(255,255,255,0.25)'; }}
-              onMouseLeave={e => { e.currentTarget.style.color='#B9B9B9'; e.currentTarget.style.borderColor='rgba(255,255,255,0.14)'; }}
-              onClick={() => document.getElementById('similar-section')?.scrollIntoView({ behavior: 'smooth' })}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/>
-                <path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/>
-              </svg>
-              <span>Similars</span>
-            </button>
+
           </div>
         </div>
       </div>
@@ -648,182 +635,21 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
           position: 'fixed', inset: 0, zIndex: 9999, background: '#080808',
           display: 'flex', flexDirection: 'column'
         }}>
-          {!isVirtualFullscreen && (
-            <div className="player-header" style={{
-              display: 'flex', flexDirection: 'column', gap: '20px',
-              padding: '20px 24px', 
-              background: 'rgba(8,8,8,0.4)', backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)',
-              borderBottom: '1px solid rgba(255,255,255,0.05)',
-              position: 'relative', zIndex: 10
-            }}>
-              {/* TOP ROW */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                <button 
-                  onClick={() => setWatchMovie(false)}
-                  style={{
-                    width: '44px', height: '44px', borderRadius: '50%', background: 'rgba(255,255,255,0.08)',
-                    border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: '#F2F2F0', cursor: 'pointer', transition: 'background 0.2s', flexShrink: 0
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.15)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-                </button>
-                
-                <h2 style={{ margin: '0 16px', color: '#F2F2F0', fontSize: '18px', fontWeight: 700, textAlign: 'center', flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {movie.title}
-                </h2>
-                
-                <button 
-                  onClick={() => setWatchMovie(false)}
-                  style={{
-                    width: '44px', height: '44px', borderRadius: '50%', background: 'rgba(255,255,255,0.08)',
-                    border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: '#F2F2F0', cursor: 'pointer', transition: 'background 0.2s', flexShrink: 0
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.15)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                </button>
-              </div>
-              
-              {/* BOTTOM ROW (Servers) */}
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', width: '100%' }}>
-                <div style={{ color: '#999', fontSize: '11px', textAlign: 'center', lineHeight: '1.4', maxWidth: '600px' }}>
-                  {warningText || "If video isn't playing or buffering, try switching to another server. Try waiting on a server if it's loading, some take a bit of time. Some servers may contain a few ads."}
-                </div>
-                
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', justifyContent: 'center', width: '100%' }}>
-                  <style>{`
-                    .servers-desktop { display: flex !important; align-items: center; justify-content: center; margin: 0 auto; gap: 8px; background: rgba(255,255,255,0.03); padding: 6px 12px; borderRadius: 12px; border: 1px solid rgba(255,255,255,0.05); overflow-x: auto; max-width: 100%; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-                    .servers-desktop::-webkit-scrollbar { display: none; }
-                    .servers-mobile { display: none !important; }
-                    @media (max-width: 768px) {
-                      .servers-desktop { display: none !important; }
-                      .servers-mobile { display: block !important; }
-                    }
-                  `}</style>
-                  
-                  <div style={{ display: 'flex', justifyContent: 'center', position: 'relative' }}>
-                    <div style={{ position: 'relative' }}>
-                      <button
-                        onClick={() => setServerDropdownOpen(!serverDropdownOpen)}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: '10px',
-                          background: 'rgba(255,255,255,0.06)',
-                          border: '1px solid rgba(255,255,255,0.1)',
-                          color: '#F2F2F0',
-                          padding: '10px 20px',
-                          borderRadius: '999px',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          backdropFilter: 'blur(10px)',
-                          transition: 'all 0.2s',
-                          boxShadow: serverDropdownOpen ? '0 0 0 2px rgba(123,16,22,0.4)' : 'none',
-                        }}
-                        onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
-                        onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.06)'}
-                      >
-                        <span style={{ color: '#7E7E7E' }}>Server:</span>
-                        <span>{initialServers[selectedServerIndex]?.name || "Select Server"}</span>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ transform: serverDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)' }}>
-                          <polyline points="6 9 12 15 18 9"/>
-                        </svg>
-                      </button>
-                      
-                      {serverDropdownOpen && (
-                        <div style={{
-                          position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)', marginTop: '12px', zIndex: 1000,
-                          background: 'rgba(15,15,15,0.95)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px',
-                          boxShadow: '0 10px 40px rgba(0,0,0,0.8)', minWidth: '180px', display: 'flex', flexDirection: 'column',
-                          padding: '6px', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)',
-                          animation: 'dropdownFade 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
-                        }}>
-                          <style>{`@keyframes dropdownFade { from { opacity: 0; transform: translate(-50%, -10px) scale(0.95); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }`}</style>
-                          {initialServers.map((server: any, idx: number) => (
-                            <button
-                              key={server.name}
-                              onClick={() => { setSelectedServerIndex(idx); setServerDropdownOpen(false); }}
-                              style={{
-                                background: selectedServerIndex === idx ? 'linear-gradient(135deg, rgba(123,16,22,0.15), rgba(93,15,20,0.15))' : 'transparent',
-                                border: selectedServerIndex === idx ? '1px solid rgba(123,16,22,0.3)' : '1px solid transparent',
-                                color: selectedServerIndex === idx ? '#ff6b6b' : '#B9B9B9',
-                                padding: '10px 16px',
-                                borderRadius: '8px',
-                                fontSize: '13px',
-                                fontWeight: 500,
-                                cursor: 'pointer',
-                                textAlign: 'left',
-                                transition: 'all 0.2s',
-                                display: 'flex', alignItems: 'center', justifyContent: 'space-between'
-                              }}
-                              onMouseEnter={e => { if (selectedServerIndex !== idx) { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = '#F2F2F0'; } }}
-                              onMouseLeave={e => { if (selectedServerIndex !== idx) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#B9B9B9'; } }}
-                            >
-                              <span>{server.name}</span>
-                              {selectedServerIndex === idx && <CheckCircle size={14} />}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={enterFullscreen}
-                    style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
-                      color: '#fff', width: '38px', height: '38px', borderRadius: '8px', cursor: 'pointer',
-                      transition: 'all 0.2s', flexShrink: 0
-                    }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.15)'}
-                    onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
-                    title="Virtual Fullscreen"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          <div style={{ flex: 1, backgroundColor: '#000', width: '100%', position: 'relative' }}>
-            {isVirtualFullscreen && (
-              <div
-                style={{
-                  position: 'absolute', top: 0, right: 0, padding: '24px', zIndex: 100,
-                  width: '200px', height: '150px', display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-start'
-                }}
-                onMouseEnter={() => setShowExitBtn(true)}
-                onMouseLeave={() => setShowExitBtn(false)}
-              >
-                <button
-                  onClick={exitFullscreen}
-                  style={{
-                    background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)',
-                    color: '#fff', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600,
-                    backdropFilter: 'blur(10px)',
-                    opacity: showExitBtn ? 1 : 0,
-                    pointerEvents: showExitBtn ? 'auto' : 'none',
-                    transition: 'opacity 0.4s, background 0.2s'
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,0,0,0.8)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0.5)'}
-                >
-                  Exit Fullscreen
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>
-                </button>
-              </div>
-            )}
+          {!isVirtualFullscreen && <PlayerToolbar
+            title={movie.title}
+            servers={initialServers} selectedServer={selectedServerIndex}
+            onServerChange={setSelectedServerIndex} onClose={() => setWatchMovie(false)}
+            onFullscreen={enterFullscreen} warningText={warningText}
+          />}
+          <div style={{ flex: 1, minHeight: 0, backgroundColor: '#000', width: '100%', position: 'relative' }}>
+            {isVirtualFullscreen && <ExitPlayerFullscreen onExit={exitFullscreen} />}
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 0 }}>
               <div style={{ width: '40px', height: '40px', borderRadius: '50%', border: '2px solid rgba(123,16,22,0.2)', borderTop: '2px solid #7B1016', animation: 'spin 1s linear infinite' }} />
             </div>
             <iframe
+              data-vouxa-player="true"
               key={selectedServerIndex}
+              title={`Watch ${movie.title}`}
               src={(() => {
                 const template = initialServers[selectedServerIndex]?.url_template || '';
                 let finalUrl = template.replace('{id}', movie.tmdb_id || movie.id).replace('{tmdb_id}', movie.tmdb_id || movie.id);
@@ -845,10 +671,8 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
 
       {cast.length > 0 && (
         <section className="detail-section" style={{ padding: '56px 64px 0' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-            <div style={{ width: '3px', height: '20px', background: 'linear-gradient(180deg,#7B1016,#5D0F14)', borderRadius: '999px' }} />
-            <h2 style={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: '18px', color: '#F2F2F0', margin: 0 }}>Actors</h2>
-          </div>
+          <details className={actionStyles.castMenu} key={movie.id}>
+            <summary><span>Actors</span><span className={actionStyles.castCount}>{cast.length}</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></summary>
           <div className="detail-cast" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
             {cast.map((member: any) => (
               <div key={member.id} style={{
@@ -878,6 +702,7 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
               </div>
             ))}
           </div>
+          </details>
         </section>
       )}
 

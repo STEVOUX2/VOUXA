@@ -1,4 +1,5 @@
 import { Header } from '@/components/ui/Header';
+import { ViewerGate } from '@/components/ui/ViewerGate';
 import { Footer } from '@/components/ui/Footer';
 import { createClient } from '@/lib/supabase/server';
 import { auth } from '@/auth';
@@ -39,7 +40,7 @@ export default async function PublicLayout({
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-background">
+    <ViewerGate><div className="relative flex min-h-screen flex-col bg-background">
       {settings?.announcement_text && (
         <div className="bg-primary text-white text-center py-2 px-4 text-sm font-semibold tracking-wide">
           {settings.announcement_text}
@@ -48,6 +49,6 @@ export default async function PublicLayout({
       <Header />
       <main className="flex-1">{children}</main>
       <Footer />
-    </div>
+    </div></ViewerGate>
   );
 }
