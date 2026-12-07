@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter, Playfair_Display } from 'next/font/google';
 import './globals.css';
+import { InstallPrompt } from '@/components/ui/InstallPrompt';
 import { cn } from '@/lib/utils/cn';
 import { SmoothScrollProvider } from '@/components/providers/SmoothScrollProvider';
 import { SessionProvider } from 'next-auth/react';
@@ -17,6 +18,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  applicationName: 'Vouxa',
+  appleWebApp: { capable: true, title: 'Vouxa', statusBarStyle: 'black-translucent' },
+  icons: { apple: '/pwa/apple-touch-icon.png' },
   metadataBase: new URL(SITE_URL),
   title: {
     template: '%s | VOUXA',
@@ -59,6 +63,7 @@ export default function RootLayout({
         <SessionProvider>
           <SmoothScrollProvider>
             {children}
+            <InstallPrompt />
           </SmoothScrollProvider>
         </SessionProvider>
       </body>
