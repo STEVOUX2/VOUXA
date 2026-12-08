@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import Link from 'next/link';
 import Image from 'next/image';
+import { VouxaLoader } from './VouxaLoader';
+import { fastClientSearch, searchCachedCatalog } from '@/lib/tmdb/clientSearch';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -15,47 +17,63 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Focus input when opened
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 100);
+      setTimeout(() => inputRef.current?.focus(), 60);
       document.body.style.overflow = 'hidden';
     } else {
       setQuery('');
       setResults([]);
+      setLoading(false);
+      setSearchError(false);
       document.body.style.overflow = 'auto';
     }
     return () => { document.body.style.overflow = 'auto'; };
   }, [isOpen]);
 
-  // Debounced search for live results
+  // Fast debounced search with instant cached catalog matches + browser/server parallel TMDB race
   useEffect(() => {
-    if (!query.trim()) {
+    const trimmed = query.trim();
+    if (!trimmed) {
       setResults([]);
+      setLoading(false);
+      setSearchError(false);
       return;
     }
 
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const res = await fetch(`/api/tmdb-search?query=${encodeURIComponent(query)}&page=1`);
-        const data = await res.json();
-        // Filter out people, keep only movies and tv
-        const filtered = (data.results || [])
-          .filter((item: any) => item.media_type === 'movie' || item.media_type === 'tv')
-          .slice(0, 6); // Max 6 quick results
-        setResults(filtered);
-      } catch (err) {
-        console.error('Search error', err);
-      } finally {
-        setLoading(false);
-      }
-    }, 400);
+    const instantMatches = searchCachedCatalog(trimmed).slice(0, 8);
+    if (instantMatches.length > 0) {
+      setResults(instantMatches);
+    }
 
-    return () => clearTimeout(timer);
+    const controller = new AbortController();
+    setLoading(instantMatches.length === 0);
+    setSearchError(false);
+
+    const timer = setTimeout(async () => {
+      try {
+        const combined = await fastClientSearch(trimmed, 1, controller.signal);
+        setResults(combined.slice(0, 8));
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || controller.signal.aborted) return;
+        console.error('Search error', err);
+        if (instantMatches.length === 0) setSearchError(true);
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -194,38 +212,59 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                style={{ marginTop: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}
+                style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}
               >
+                <style>{`
+                  .search-modal-grid {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: 12px;
+                    max-height: 54vh;
+                    overflow-y: auto;
+                    overscroll-behavior: contain;
+                    padding-right: 4px;
+                  }
+                  @media (max-width: 640px) {
+                    .search-modal-grid {
+                      grid-template-columns: 1fr;
+                      max-height: 58vh;
+                    }
+                  }
+                `}</style>
                 {loading ? (
-                  <div style={{ color: '#7E7E7E', fontSize: '16px', textAlign: 'center', padding: '40px' }}>Searching...</div>
+                  <VouxaLoader fullScreen={false} size={30} label="" />
+                ) : searchError ? (
+                  <div style={{ color: '#ff8e97', fontSize: '15px', textAlign: 'center', padding: '32px' }}>
+                    Could not reach search right now. Try again.
+                  </div>
                 ) : results.length > 0 ? (
                   <>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
+                    <div className="search-modal-grid">
                       {results.map((item) => (
                         <Link
-                          key={item.id}
+                          key={`${item.media_type}-${item.id}`}
                           href={item.media_type === 'tv' ? `/tv/${item.id}` : `/movie/${item.id}`}
                           onClick={onClose}
                           style={{
-                            display: 'flex', gap: '16px', alignItems: 'center',
-                            background: 'rgba(255,255,255,0.02)', padding: '12px', borderRadius: '16px',
+                            display: 'flex', gap: '14px', alignItems: 'center',
+                            background: 'rgba(255,255,255,0.025)', padding: '10px', borderRadius: '14px',
                             textDecoration: 'none', transition: 'background 0.2s, transform 0.2s',
-                            border: '1px solid rgba(255,255,255,0.05)'
+                            border: '1px solid rgba(255,255,255,0.06)', minWidth: 0
                           }}
                           onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
-                          onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.02)'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                          onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.025)'; e.currentTarget.style.transform = 'translateY(0)'; }}
                         >
                           {item.poster_path ? (
-                            <Image src={`https://image.tmdb.org/t/p/w185${item.poster_path}`} alt={item.title || item.name} width={60} height={90} style={{ width: '60px', height: '90px', objectFit: 'cover', borderRadius: '8px' }} />
+                            <Image src={`https://image.tmdb.org/t/p/w185${item.poster_path}`} alt={item.title || item.name} width={54} height={81} style={{ width: '54px', height: '81px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }} />
                           ) : (
-                            <div style={{ width: '60px', height: '90px', background: '#121212', borderRadius: '8px' }} />
+                            <div style={{ width: '54px', height: '81px', background: '#121212', borderRadius: '8px', flexShrink: 0 }} />
                           )}
-                          <div style={{ flex: 1, overflow: 'hidden' }}>
-                            <h3 style={{ margin: '0 0 6px 0', color: '#F2F2F0', fontSize: '16px', fontWeight: 600, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                          <div style={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
+                            <h3 style={{ margin: '0 0 6px 0', color: '#F2F2F0', fontSize: '15px', fontWeight: 600, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
                               {item.title || item.name}
                             </h3>
                             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                              <span style={{ fontSize: '12px', color: '#7B1016', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                              <span style={{ fontSize: '11.5px', color: '#ff6b6b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                 {item.media_type === 'tv' ? 'Series' : 'Movie'}
                               </span>
                               <span style={{ color: '#7E7E7E', fontSize: '12px' }}>
@@ -243,18 +282,18 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                         router.push(`/search?q=${encodeURIComponent(query.trim())}`);
                       }}
                       style={{
-                        marginTop: '16px', background: 'rgba(123,16,22,0.1)', border: '1px solid rgba(123,16,22,0.3)',
-                        color: '#F2F2F0', padding: '16px', borderRadius: '12px', cursor: 'pointer',
-                        fontSize: '15px', fontWeight: 600, transition: 'all 0.2s', textAlign: 'center'
+                        marginTop: '6px', background: 'rgba(123,16,22,0.14)', border: '1px solid rgba(123,16,22,0.35)',
+                        color: '#F2F2F0', padding: '14px', borderRadius: '12px', cursor: 'pointer',
+                        fontSize: '14px', fontWeight: 600, transition: 'all 0.2s', textAlign: 'center'
                       }}
-                      onMouseEnter={e => { e.currentTarget.style.background = 'rgba(123,16,22,0.2)'; }}
-                      onMouseLeave={e => { e.currentTarget.style.background = 'rgba(123,16,22,0.1)'; }}
+                      onMouseEnter={e => { e.currentTarget.style.background = 'rgba(123,16,22,0.24)'; }}
+                      onMouseLeave={e => { e.currentTarget.style.background = 'rgba(123,16,22,0.14)'; }}
                     >
                       View All Results for "{query}"
                     </button>
                   </>
                 ) : (
-                  <div style={{ color: '#7E7E7E', fontSize: '16px', textAlign: 'center', padding: '40px' }}>
+                  <div style={{ color: '#7E7E7E', fontSize: '15px', textAlign: 'center', padding: '36px' }}>
                     No results found for "{query}".
                   </div>
                 )}

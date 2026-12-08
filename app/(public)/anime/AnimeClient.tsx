@@ -3,6 +3,10 @@
 import { useState, useEffect } from 'react';
 import { HeroSection } from '@/components/ui/HeroSection';
 import { CategoryRow } from '@/components/ui/CategoryRow';
+import { VouxaLoader } from '@/components/ui/VouxaLoader';
+
+const ANIME_CACHE_KEY = 'vouxa_anime_cache_v1';
+const CACHE_TTL = 5 * 60 * 1000;
 
 interface AnimeData {
   hero: any[];
@@ -20,11 +24,24 @@ export function AnimeClient() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem(ANIME_CACHE_KEY);
+      if (raw) {
+        const { ts, payload } = JSON.parse(raw);
+        if (Date.now() - ts < CACHE_TTL && payload) {
+          setData(payload);
+          return;
+        }
+      }
+    } catch {}
+
     const KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
     if (!KEY) { setError('Missing TMDB API key'); return; }
 
     const get = (endpoint: string, mediaType: string = 'tv') =>
-      fetch(`https://api.tmdb.org/3/${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${KEY}&language=en-US`)
+      fetch(`https://api.tmdb.org/3/${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${KEY}&language=en-US`, {
+        signal: AbortSignal.timeout(5000),
+      })
         .then(r => r.ok ? r.json() : Promise.reject(r.status))
         .then(j => (j.results || j).map((m: any) => ({ ...m, media_type: mediaType })))
         .catch(() => []);
@@ -42,31 +59,51 @@ export function AnimeClient() {
 
     const getCustomHero = () => Promise.all(
       customHeroUrls.map(endpoint => 
-        fetch(`https://api.tmdb.org/3/${endpoint}?api_key=${KEY}&language=en-US`)
+        fetch(`https://api.tmdb.org/3/${endpoint}?api_key=${KEY}&language=en-US`, { signal: AbortSignal.timeout(5000) })
           .then(r => r.ok ? r.json() : null)
           .then(j => j ? { ...j, media_type: endpoint.startsWith('tv') ? 'tv' : 'movie' } : null)
+          .catch(() => null)
       )
     ).then(res => res.filter(Boolean));
 
+    const phase2Promise = Promise.all([
+      get('discover/tv?with_genres=16&with_original_language=ja&sort_by=vote_average.desc&vote_count.gte=100'),
+      get('discover/tv?with_genres=16,10759&with_original_language=ja'),
+      get('discover/tv?with_genres=16,35&with_original_language=ja'),
+      get('discover/tv?with_genres=16,10765&with_original_language=ja'),
+      get('discover/tv?with_genres=16,18&with_original_language=ja'),
+      get('discover/movie?with_genres=16&with_original_language=ja&sort_by=popularity.desc', 'movie'),
+    ]);
+
     Promise.all([
       getCustomHero(),
-      get('discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc'), // trending
-      get('discover/tv?with_genres=16&with_original_language=ja&sort_by=vote_average.desc&vote_count.gte=100'),
-      get('discover/tv?with_genres=16,10759&with_original_language=ja'), // Action/Adventure
-      get('discover/tv?with_genres=16,35&with_original_language=ja'), // Comedy
-      get('discover/tv?with_genres=16,10765&with_original_language=ja'), // Fantasy/Sci-Fi
-      get('discover/tv?with_genres=16,18&with_original_language=ja'), // Drama
-      get('discover/movie?with_genres=16&with_original_language=ja&sort_by=popularity.desc', 'movie'), // Anime Movies
-    ]).then(([heroCustom, trending, topRated, action, comedy, fantasy, drama, movies]) => {
+      get('discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc'),
+    ]).then(([heroCustom, trending]) => {
+      const hero = heroCustom.length > 0 ? heroCustom : trending.slice(0, 8);
       setData({
-        hero: heroCustom,
+        hero,
         trending: trending.slice(0, 20),
-        topRated: topRated.slice(0, 20),
-        action: action.slice(0, 20),
-        comedy: comedy.slice(0, 20),
-        fantasy: fantasy.slice(0, 20),
-        drama: drama.slice(0, 20),
-        movies: movies.slice(0, 20),
+        topRated: [],
+        action: [],
+        comedy: [],
+        fantasy: [],
+        drama: [],
+        movies: [],
+      });
+
+      phase2Promise.then(([topRated, action, comedy, fantasy, drama, movies]) => {
+        const payload = {
+          hero,
+          trending: trending.slice(0, 20),
+          topRated: topRated.slice(0, 20),
+          action: action.slice(0, 20),
+          comedy: comedy.slice(0, 20),
+          fantasy: fantasy.slice(0, 20),
+          drama: drama.slice(0, 20),
+          movies: movies.slice(0, 20),
+        };
+        setData(payload);
+        try { localStorage.setItem(ANIME_CACHE_KEY, JSON.stringify({ ts: Date.now(), payload })); } catch {}
       });
     }).catch(() => setError('Failed to load Anime'));
   }, []);
@@ -76,15 +113,7 @@ export function AnimeClient() {
   }
 
   if (!data) {
-    return (
-      <div style={{ background: '#080808', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
-          <div style={{ width: '36px', height: '36px', borderRadius: '50%', border: '2px solid rgba(123,16,22,0.2)', borderTop: '2px solid #7B1016', animation: 'spin 0.9s linear infinite' }} />
-          <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-          <span style={{ color: '#4E4E4E', fontSize: '13px', letterSpacing: '0.06em' }}>LOADING</span>
-        </div>
-      </div>
-    );
+    return <VouxaLoader fullScreen={true} />;
   }
 
   return (

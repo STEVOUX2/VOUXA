@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useTransition } from 'react';
 import { MovieCard } from '@/components/ui/MovieCard';
+import { VouxaLoader } from '@/components/ui/VouxaLoader';
 import { clearFullHistory, removeHistoryItem } from '@/app/actions/history';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -333,29 +334,7 @@ export default function HistoryClient({ initialItems }: { initialItems: InitialI
 
         {/* Content */}
         {loading ? (
-          <div className="history-grid" style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-            gap: '24px'
-          }}>
-            {Array.from({ length: 12 }).map((_, i) => (
-              <div key={i} style={{
-                width: '100%',
-                aspectRatio: '2/3',
-                backgroundColor: 'rgba(255,255,255,0.05)',
-                borderRadius: '8px',
-                animation: 'pulse 1.5s infinite ease-in-out'
-              }}>
-                <style>{`
-                  @keyframes pulse {
-                    0% { opacity: 0.5; }
-                    50% { opacity: 1; }
-                    100% { opacity: 0.5; }
-                  }
-                `}</style>
-              </div>
-            ))}
-          </div>
+          <VouxaLoader fullScreen={false} />
         ) : filteredAndSortedItems.length > 0 ? (
           <motion.div layout className="history-grid" style={{
             display: 'grid',

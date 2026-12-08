@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { fetchTmdbJson } from '@/lib/tmdb/fetch';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -7,26 +8,23 @@ export async function GET(request: Request) {
   const yearFrom = searchParams.get('yearFrom');
   const yearTo = searchParams.get('yearTo');
   const minRating = searchParams.get('minRating');
-  
-  const KEY = process.env.TMDB_API_KEY || process.env.NEXT_PUBLIC_TMDB_API_KEY;
-  
-  if (!KEY) {
-    return NextResponse.json({ error: 'Missing TMDB API Key' }, { status: 500 });
-  }
 
-  let url = `https://api.themoviedb.org/3/discover/movie?api_key=${KEY}&language=en-US&sort_by=popularity.desc&page=1`;
-  
-  if (genre) url += `&with_genres=${genre}`;
-  if (language) url += `&with_original_language=${language}`;
-  if (yearFrom) url += `&primary_release_date.gte=${yearFrom}-01-01`;
-  if (yearTo) url += `&primary_release_date.lte=${yearTo}-12-31`;
-  if (minRating) url += `&vote_average.gte=${minRating}`;
+  let path = `/discover/movie?language=en-US&sort_by=popularity.desc&page=1`;
+  if (genre) path += `&with_genres=${encodeURIComponent(genre)}`;
+  if (language) path += `&with_original_language=${encodeURIComponent(language)}`;
+  if (yearFrom) path += `&primary_release_date.gte=${encodeURIComponent(yearFrom)}-01-01`;
+  if (yearTo) path += `&primary_release_date.lte=${encodeURIComponent(yearTo)}-12-31`;
+  if (minRating) path += `&vote_average.gte=${encodeURIComponent(minRating)}`;
 
   try {
-    const res = await fetch(url);
-    const data = await res.json();
-    return NextResponse.json(data);
+    const data = await fetchTmdbJson(path, { revalidate: 300, timeoutMs: 4500 });
+    return NextResponse.json(data, {
+      headers: {
+        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+      },
+    });
   } catch (error) {
-    return NextResponse.json({ error: 'Failed to fetch' }, { status: 500 });
+    console.error('TMDB discover error:', error);
+    return NextResponse.json({ error: 'Failed to fetch discover results', results: [] }, { status: 502 });
   }
 }

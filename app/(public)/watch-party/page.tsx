@@ -1,13 +1,11 @@
-import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { auth } from '@/auth';
 import { WatchPartyLobby } from './WatchPartyLobby';
 
 export const metadata = { title: 'Watch Parties | VOUXA' };
 export const dynamic = 'force-dynamic';
 
 export default async function WatchPartyPage() {
-  const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
+  const session = await auth();
 
-  return <WatchPartyLobby isLoggedIn={!!session} />;
+  return <WatchPartyLobby isLoggedIn={!!session?.user} />;
 }

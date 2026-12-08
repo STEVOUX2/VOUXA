@@ -5,12 +5,16 @@ import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import Image from 'next/image';
 import Link from 'next/link';
+import { fastClientSearch, searchCachedCatalog } from '@/lib/tmdb/clientSearch';
 
 interface SearchResult {
-  id: string;
-  title: string;
+  id: string | number;
+  title?: string;
+  name?: string;
+  media_type?: 'movie' | 'tv';
   poster_path: string | null;
-  release_date: string;
+  release_date?: string;
+  first_air_date?: string;
 }
 
 export function SearchBar() {
@@ -24,33 +28,42 @@ export function SearchBar() {
 
   // Debounced search effect
   useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setResults([]);
+      setIsOpen(false);
+      setIsSearching(false);
+      return;
+    }
+
+    const instant = searchCachedCatalog(trimmed).slice(0, 6);
+    if (instant.length > 0) {
+      setResults(instant);
+      setIsOpen(true);
+    }
+
+    const controller = new AbortController();
+    setIsSearching(true);
     const timer = setTimeout(async () => {
-      if (query.trim().length < 2) {
-        setResults([]);
-        setIsOpen(false);
-        return;
-      }
-
-      setIsSearching(true);
       try {
-        const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-        if (!TMDB_API_KEY) throw new Error('Missing API key');
-
-        const res = await fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}&language=en-US&page=1&include_adult=false`);
-        if (!res.ok) throw new Error('Search failed');
-        
-        const data = await res.json();
-        // Take top 5 results
-        setResults(data.results.slice(0, 5));
-        setIsOpen(data.results.length > 0);
-      } catch (error) {
+        const combined = await fastClientSearch(trimmed, 1, controller.signal);
+        const top = combined.slice(0, 6);
+        setResults(top);
+        setIsOpen(top.length > 0);
+      } catch (error: any) {
+        if (error?.name === 'AbortError' || controller.signal.aborted) return;
         console.error('Search error:', error);
       } finally {
-        setIsSearching(false);
+        if (!controller.signal.aborted) {
+          setIsSearching(false);
+        }
       }
-    }, 300);
+    }, 160);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query]);
 
   // Click outside to close
@@ -74,7 +87,8 @@ export function SearchBar() {
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (selectedIndex >= 0 && results[selectedIndex]) {
-        router.push(`/movie/${results[selectedIndex].id}`);
+        const sel = results[selectedIndex];
+        router.push(sel.media_type === 'tv' ? `/tv/${sel.id}` : `/movie/${sel.id}`);
         setIsOpen(false);
         setQuery('');
       } else if (query.trim()) {
@@ -125,10 +139,14 @@ export function SearchBar() {
             transition={{ duration: 0.2 }}
             className="absolute top-full mt-3 left-0 right-0 bg-[#14181F] border border-primary/20 rounded-xl overflow-hidden shadow-2xl z-50 max-h-[400px] overflow-y-auto"
           >
-            {results.map((result, index) => (
+            {results.map((result, index) => {
+              const titleText = result.title || result.name || 'Untitled';
+              const dateText = result.release_date || result.first_air_date;
+              const href = result.media_type === 'tv' ? `/tv/${result.id}` : `/movie/${result.id}`;
+              return (
               <Link 
-                key={result.id} 
-                href={`/movie/${result.id}`}
+                key={`${result.media_type || 'movie'}-${result.id}`} 
+                href={href}
                 onClick={() => {
                   setIsOpen(false);
                   setQuery('');
@@ -141,7 +159,7 @@ export function SearchBar() {
                   {result.poster_path ? (
                     <Image 
                       src={`https://image.tmdb.org/t/p/w92${result.poster_path}`} 
-                      alt={result.title}
+                      alt={titleText}
                       fill
                       className="object-cover"
                     />
@@ -150,13 +168,14 @@ export function SearchBar() {
                   )}
                 </div>
                 <div className="flex flex-col overflow-hidden">
-                  <span className="text-sm font-medium text-white truncate">{result.title}</span>
+                  <span className="text-sm font-medium text-white truncate">{titleText}</span>
                   <span className="text-xs text-white/50 mt-1">
-                    {result.release_date ? new Date(result.release_date).getFullYear() : 'Unknown Year'}
+                    {dateText ? new Date(dateText).getFullYear() : 'Unknown Year'}
                   </span>
                 </div>
               </Link>
-            ))}
+              );
+            })}
             <div 
               className="p-3 text-center border-t border-primary/20 bg-primary/5 text-xs text-primary font-bold cursor-pointer hover:bg-primary/10 transition-colors uppercase tracking-wider"
               onClick={() => {

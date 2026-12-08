@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { MovieCard } from '@/components/ui/MovieCard';
+import { VouxaLoader } from '@/components/ui/VouxaLoader';
 
 interface WatchlistItem {
   tmdb_id: string;
@@ -32,7 +33,7 @@ export default function WatchlistClient({ initialItems }: WatchlistClientProps) 
 
         const promises = initialItems.map(async (item, index) => {
           const type = item.media_type === 'tv' ? 'tv' : 'movie';
-          const res = await fetch(`https://api.tmdb.org/3/${type}/${item.tmdb_id}?api_key=${apiKey}`);
+          const res = await fetch(`https://api.tmdb.org/3/${type}/${item.tmdb_id}?api_key=${apiKey}`, { signal: AbortSignal.timeout(5000) });
           if (!res.ok) return null;
           
           const data = await res.json();
@@ -225,26 +226,7 @@ export default function WatchlistClient({ initialItems }: WatchlistClientProps) 
 
         {/* Content Grid */}
         {loading ? (
-          <div className="watchlist-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '24px' }}>
-            {Array.from({ length: 18 }).map((_, i) => (
-              <div 
-                key={i} 
-                style={{ 
-                  aspectRatio: '2/3', 
-                  backgroundColor: 'rgba(255,255,255,0.05)', 
-                  borderRadius: '12px', 
-                  animation: 'pulse 1.5s infinite ease-in-out' 
-                }} 
-              />
-            ))}
-            <style>{`
-              @keyframes pulse {
-                0% { opacity: 0.3; }
-                50% { opacity: 0.7; }
-                100% { opacity: 0.3; }
-              }
-            `}</style>
-          </div>
+          <VouxaLoader fullScreen={false} />
         ) : filteredItems.length > 0 ? (
           <div className="watchlist-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '24px' }}>
             {filteredItems.map(item => (

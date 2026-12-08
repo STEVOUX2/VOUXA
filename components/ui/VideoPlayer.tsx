@@ -1,7 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
+import { ShieldAlert, ShieldCheck } from 'lucide-react';
+import { usePlayerShield } from '@/lib/hooks/usePlayerShield';
+import { PlayerShieldNotice } from '@/components/ui/PlayerShieldNotice';
 
 interface Subtitle {
   language: string;
@@ -19,8 +22,22 @@ export function VideoPlayer({ tmdbId, title, subtitles = [], initialRuntime = 0 
   const [isTheaterMode, setIsTheaterMode] = useState(false);
   const [selectedSubtitle, setSelectedSubtitle] = useState<string | null>(null);
   const [syncOffset, setSyncOffset] = useState(0);
+  const playerIframeRef = useRef<HTMLIFrameElement>(null);
 
-  const embedUrl = `https://streamvaultsrc.click/embed/movie/${tmdbId}${initialRuntime > 0 ? `?t=${initialRuntime}` : ''}`;
+  const embedUrl = `https://cinesrc.st/embed/movie/${tmdbId}${initialRuntime > 0 ? `?t=${initialRuntime}` : ''}`;
+
+  const {
+    shieldEnabled,
+    toggleShield,
+    iframeProps: playerIframeProps,
+    iframeKeySuffix,
+    redirectNotice,
+    dismissRedirectNotice,
+  } = usePlayerShield({
+    active: true,
+    embedUrl,
+    iframeRef: playerIframeRef,
+  });
 
   // Toggle body overflow when in theater mode
   useEffect(() => {
@@ -89,6 +106,20 @@ export function VideoPlayer({ tmdbId, title, subtitles = [], initialRuntime = 0 
             )}
             
             <button
+              onClick={toggleShield}
+              aria-pressed={shieldEnabled}
+              title={shieldEnabled ? 'Ad Shield ON — blocks popups & redirects. Click if video refuses to load.' : 'Compatibility Mode — Shield OFF. Click to re-enable popup & redirect blocking.'}
+              className={`flex items-center gap-1.5 border px-3 py-1.5 rounded-md transition-colors text-xs font-semibold ${
+                shieldEnabled
+                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                  : 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
+              }`}
+            >
+              {shieldEnabled ? <ShieldCheck className="w-4 h-4" /> : <ShieldAlert className="w-4 h-4" />}
+              <span>{shieldEnabled ? 'Shield ON' : 'Compat'}</span>
+            </button>
+
+            <button
               onClick={() => setIsTheaterMode(!isTheaterMode)}
               className="flex items-center gap-2 bg-surface hover:bg-surface-light border border-white/10 text-white px-4 py-1.5 rounded-md transition-colors text-sm font-medium"
             >
@@ -107,15 +138,24 @@ export function VideoPlayer({ tmdbId, title, subtitles = [], initialRuntime = 0 
           </div>
         </div>
 
+        {redirectNotice && (
+          <div className={`mb-3 w-full rounded-lg overflow-hidden ${isTheaterMode ? 'max-w-6xl' : ''}`}>
+            <PlayerShieldNotice message={redirectNotice} onEnableShield={toggleShield} onDismiss={dismissRedirectNotice} />
+          </div>
+        )}
+
         {/* Player Container */}
         <div className={`relative w-full aspect-video rounded-xl overflow-hidden shadow-[0_0_40px_rgba(231,200,138,0.1)] ring-1 ring-primary/20 bg-black ${isTheaterMode ? 'max-w-7xl' : ''}`}>
           <iframe
+            ref={playerIframeRef}
+            key={iframeKeySuffix}
             src={embedUrl}
             width="100%"
             height="100%"
             frameBorder="0"
             allowFullScreen
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            {...playerIframeProps}
             className="w-full h-full border-0"
             title={`Watch ${title}`}
           />

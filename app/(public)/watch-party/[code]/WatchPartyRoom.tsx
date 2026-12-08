@@ -1,8 +1,12 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import { sendPartyMessage, updatePartyStatus } from '@/app/actions/user';
+import { getWatchPartyServers, resolveWatchPartyUrl, sendWatchPartySyncCommand } from '@/lib/utils/cinesrc';
+import { usePlayerShield } from '@/lib/hooks/usePlayerShield';
+import { PlayerShieldNotice } from '@/components/ui/PlayerShieldNotice';
+import { Pause, Play, RotateCcw, RotateCw, ShieldAlert, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 
 const REACTION_EMOJIS = ['🔥', '😂', '😍', '👏', '😱', '🎉', '💀', '🤯', '❤️', '🍿'];
 
@@ -66,18 +70,18 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
   
-  const getInitialServer = () => {
-    if (party.server_url) return party.server_url;
-    const defaultServer = initialServers.find(s => s.name.toLowerCase().includes('cinesrc'));
-    if (defaultServer) {
-      if (defaultServer.url_template) return defaultServer.url_template.replace('{id}', party.movie_id).replace('{tmdb_id}', party.movie_id);
-      return defaultServer.embed_url;
-    }
-    return '';
-  };
-
-  const [selectedServer, setSelectedServer] = useState(getInitialServer());
+  const watchPartyServers = useMemo(
+    () => getWatchPartyServers(party.media_type, party.movie_id, initialServers),
+    [party.media_type, party.movie_id, initialServers]
+  );
+  const [selectedServer, setSelectedServer] = useState(() =>
+    resolveWatchPartyUrl(party.media_type, party.movie_id, initialServers, party.server_url)
+  );
   const [serverDropdownOpen, setServerDropdownOpen] = useState(false);
+  const selectedServerRef = useRef(selectedServer);
+  useEffect(() => {
+    selectedServerRef.current = selectedServer;
+  }, [selectedServer]);
   
   const [isIdle, setIsIdle] = useState(false);
   const idleTimeout = useRef<NodeJS.Timeout | null>(null);
@@ -86,10 +90,34 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
   const [hostProgress, setHostProgress] = useState({ currentTime: 0, duration: 0, event: '' });
 
   const playerRef = useRef<HTMLDivElement>(null);
+  const playerIframeRef = useRef<HTMLIFrameElement>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const isHost = party.host_id === currentUserId;
   const supabase = createClient();
+
+  const {
+    shieldEnabled,
+    toggleShield,
+    iframeProps: playerIframeProps,
+    iframeKeySuffix,
+    capabilities: wpCapabilities,
+    canRemoteControl,
+    isPlaying,
+    isMuted,
+    playbackRate,
+    togglePlayPause,
+    seekBy,
+    toggleMute,
+    changeSpeed,
+    redirectNotice,
+    dismissRedirectNotice,
+  } = usePlayerShield({
+    active: partyStatus !== 'waiting',
+    embedUrl: selectedServer,
+    iframeRef: playerIframeRef,
+    enableRemoteControl: isHost,
+  });
 
   // ── Supabase Realtime subscription ──────────────────────────────────────
   useEffect(() => {
@@ -136,16 +164,11 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
           const hostData = payload.payload;
           setHostProgress(hostData);
 
-          // Attempt to auto-sync the local player (CineSrc API)
-          const iframe = document.querySelector('iframe');
-          if (iframe && iframe.contentWindow) {
-            const sendCmd = (command: string, args: any[] = []) => {
-              iframe.contentWindow?.postMessage({ type: 'cinesrc:command', command, args }, '*');
-            };
-
-            if (hostData.event === 'play') sendCmd('play');
-            else if (hostData.event === 'pause') sendCmd('pause');
-            else if (hostData.event === 'seeked') sendCmd('seek', [hostData.currentTime]);
+          // Attempt to auto-sync the local player across all supported Watch Party APIs.
+          const iframeWindow = playerIframeRef.current?.contentWindow;
+          const activeUrl = selectedServerRef.current;
+          if (iframeWindow && hostData?.event) {
+            sendWatchPartySyncCommand(iframeWindow, activeUrl, hostData.event, hostData.currentTime || 0);
           }
         }
       })
@@ -185,24 +208,29 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
 
       try {
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-        
-        // 1. VidKing Support
-        if (data && data.type === 'PLAYER_EVENT' && data.data) {
-          processEvent(data.data.event, data.data.currentTime, data.data.duration);
-        }
-        
-        // 2. CineSrc Support
+
+        // CineSrc Support
         if (data && data.type && typeof data.type === 'string' && data.type.startsWith('cinesrc:')) {
           const eventName = data.type.split(':')[1];
           if (['play', 'pause', 'timeupdate', 'seeked'].includes(eventName)) {
             processEvent(eventName, data.currentTime || 0, data.duration || 0);
           }
         }
-        
-        // 3. VidEasy Support
-        if (data && typeof data.timestamp === 'number' && typeof data.duration === 'number') {
-          // VidEasy mostly sends continuous progress updates
-          processEvent('timeupdate', data.timestamp, data.duration);
+
+        // VidFast & VidZen Support (PLAYER_EVENT)
+        if (data && data.type === 'PLAYER_EVENT' && data.data) {
+          const evt = data.data.event;
+          if (['play', 'pause', 'timeupdate', 'seeked'].includes(evt)) {
+            processEvent(evt, data.data.currentTime || 0, data.data.duration || 0);
+          }
+        }
+
+        // VidNext & VidPrime Support
+        if (data && (data.source === 'vidnext-player' || data.source === 'vidprime-player')) {
+          const evt = data.event;
+          if (['play', 'pause', 'timeupdate', 'seeked'].includes(evt)) {
+            processEvent(evt, data.currentTime || 0, data.duration || 0);
+          }
         }
       } catch (e) {
         // Ignore non-JSON messages
@@ -291,31 +319,6 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
     }
   };
 
-  // Filter to only allow specified servers
-  const allowedServers = initialServers.filter(s => 
-    ['cinesrc', 'vidking', 'videasy'].some(name => s.name.toLowerCase().includes(name))
-  );
-
-  const dynamicServers = allowedServers.map(s => {
-    let url = s.url_template ? s.url_template.replace('{id}', party.movie_id) : s.embed_url;
-    
-    // Auto-fix vidking URLs
-    if (s.name.toLowerCase().includes('vidking')) {
-      url = `https://www.vidking.net/embed/${party.media_type}/${party.movie_id}`;
-    } else if (s.name.toLowerCase().includes('videasy')) {
-      // Auto-inject premium parameters for VidEasy (Netflix overlay, color, etc)
-      url = `https://player.videasy.net/${party.media_type}/${party.movie_id}?nextEpisode=true&autoplayNextEpisode=true&episodeSelector=true&overlay=true&color=7B1016`;
-    } else if (url && url.includes('vidking.com')) {
-      url = url.replace('vidking.com', 'vidking.net');
-    }
-    
-    return { name: s.name, url };
-  });
-  
-  const servers = dynamicServers.length > 0 ? dynamicServers : [
-    { name: 'CineSrc', url: `https://cinesrc.st/embed/${party.media_type}/${party.movie_id}` }
-  ];
-
   return (
     <div className="watch-party-layout" style={{ background: '#050505', height: '100dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden', fontFamily: 'Inter, system-ui, sans-serif' }}>
       <style>{`
@@ -346,24 +349,23 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
           </div>
         </div>
 
-        {/* Center: Room code + status + Server */}
-        <div className="wp-top-bar-center" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {/* Custom Server Dropdown */}
+        {/* Center: Room code + shield + share */}
+        <div className="wp-top-bar-center" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <div style={{ position: 'relative' }}>
-            <button 
+            <button
               onClick={() => setServerDropdownOpen(!serverDropdownOpen)}
-              style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '6px 14px', color: '#F2F2F0', fontSize: '12px', outline: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+              style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '6px 12px', color: '#F2F2F0', fontSize: '12px', outline: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
-              {servers.find(s => s.url === selectedServer)?.name || 'Select Server'}
+              <span>{watchPartyServers.find(s => s.url === selectedServer)?.name || 'CineSrc'}</span>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ transform: serverDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}>
                 <polyline points="6 9 12 15 18 9"></polyline>
               </svg>
             </button>
             {serverDropdownOpen && (
-              <div style={{ position: 'absolute', top: '100%', right: 0, marginTop: '4px', background: '#080808', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '4px', display: 'flex', flexDirection: 'column', gap: '2px', zIndex: 100, minWidth: '150px', boxShadow: '0 4px 20px rgba(0,0,0,0.5)' }}>
-                {servers.map(s => (
-                  <button 
-                    key={s.url}
+              <div style={{ position: 'absolute', top: '100%', right: 0, marginTop: '4px', background: '#080808', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '4px', display: 'flex', flexDirection: 'column', gap: '2px', zIndex: 100, minWidth: '140px', boxShadow: '0 4px 20px rgba(0,0,0,0.5)' }}>
+                {watchPartyServers.map(s => (
+                  <button
+                    key={s.name}
                     onClick={() => { setSelectedServer(s.url); setServerDropdownOpen(false); }}
                     style={{ background: selectedServer === s.url ? 'rgba(123,16,22,0.3)' : 'transparent', border: 'none', color: '#F2F2F0', fontSize: '12px', padding: '8px 12px', borderRadius: '4px', textAlign: 'left', cursor: 'pointer', transition: 'background 0.2s' }}
                     onMouseEnter={e => { if (selectedServer !== s.url) e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; }}
@@ -375,7 +377,77 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
               </div>
             )}
           </div>
-
+          {partyStatus !== 'waiting' && canRemoteControl && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <button
+                onClick={() => seekBy(-10)}
+                title="Rewind 10s (← / J)"
+                aria-label="Rewind 10 seconds"
+                style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', padding: '6px 8px', color: '#F2F2F0', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+              >
+                <RotateCcw size={13} />
+              </button>
+              <button
+                onClick={togglePlayPause}
+                title={isPlaying ? 'Pause party (Space)' : 'Play party (Space)'}
+                style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', padding: '6px 12px', color: '#F2F2F0', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+                <span>{isPlaying ? 'Pause' : 'Play'}</span>
+              </button>
+              <button
+                onClick={() => seekBy(10)}
+                title="Forward 10s (→ / L)"
+                aria-label="Forward 10 seconds"
+                style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', padding: '6px 8px', color: '#F2F2F0', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+              >
+                <RotateCw size={13} />
+              </button>
+              {wpCapabilities.canVolume && (
+                <button
+                  onClick={toggleMute}
+                  title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
+                  aria-label={isMuted ? 'Unmute party' : 'Mute party'}
+                  style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', padding: '6px 8px', color: '#F2F2F0', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                >
+                  {isMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                </button>
+              )}
+              {wpCapabilities.canSpeed && (
+                <button
+                  onClick={() => {
+                    const speeds = [0.75, 1, 1.25, 1.5, 2];
+                    changeSpeed(speeds[(speeds.indexOf(playbackRate) + 1) % speeds.length]);
+                  }}
+                  title="Playback speed (supported on this server)"
+                  style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', padding: '6px 9px', color: '#F2F2F0', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  {playbackRate}×
+                </button>
+              )}
+            </div>
+          )}
+          <button
+            onClick={toggleShield}
+            aria-pressed={shieldEnabled}
+            title={shieldEnabled ? 'Ad Shield ON — blocks popups & redirects. Click if video refuses to load.' : 'Compatibility Mode — Shield OFF. Click to re-enable popup & redirect blocking.'}
+            style={{
+              background: shieldEnabled ? 'rgba(34,197,94,0.12)' : 'rgba(245,158,11,0.12)',
+              border: `1px solid ${shieldEnabled ? 'rgba(34,197,94,0.35)' : 'rgba(245,158,11,0.35)'}`,
+              borderRadius: '8px',
+              padding: '6px 11px',
+              color: shieldEnabled ? '#86efac' : '#fcd34d',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+            }}
+          >
+            {shieldEnabled ? <ShieldCheck size={14} /> : <ShieldAlert size={14} />}
+            <span>{shieldEnabled ? 'Shield ON' : 'Compat'}</span>
+          </button>
           <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '6px 14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span style={{ fontSize: '10px', color: '#7E7E7E', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Room</span>
             <span style={{ fontSize: '15px', fontWeight: 900, color: '#F2F2F0', letterSpacing: '0.15em' }}>{party.room_code}</span>
@@ -444,14 +516,18 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
               </div>
             )}
 
+            <PlayerShieldNotice floating message={redirectNotice} onEnableShield={toggleShield} onDismiss={dismissRedirectNotice} />
+
             {partyStatus !== 'waiting' ? (
               <div style={{ width: '100%', height: '100%', pointerEvents: isHost ? 'auto' : 'none' }}>
                 <iframe
-                  key={selectedServer}
+                  ref={playerIframeRef}
+                  key={`${selectedServer}-${iframeKeySuffix}`}
                   src={selectedServer}
                   style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
                   allowFullScreen
-                  allow="fullscreen"
+                  allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                  {...playerIframeProps}
                   title={party.movie_title}
                 />
               </div>
@@ -572,16 +648,9 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
                 <span>Welcome to the Watch Party!</span> 🍿
               </div>
               <div style={{ fontSize: '11px', color: '#7E7E7E', lineHeight: 1.6 }}>
-                <p style={{ marginBottom: '8px' }}>Because VOUXA streams from secure external servers, the video sync experience depends entirely on the <strong>Server</strong> you select at the top:</p>
-                
                 <div style={{ marginBottom: '8px', background: 'rgba(255,255,255,0.02)', padding: '8px', borderRadius: '6px', borderLeft: '2px solid #4ade80' }}>
-                  <strong style={{ color: '#F2F2F0' }}>🎬 CineSrc (Recommended) - Full Auto-Sync</strong><br/>
-                  When the Host pauses or skips, VOUXA will automatically pause and skip everyone else's video to match! You don't have to touch anything.
-                </div>
-
-                <div style={{ marginBottom: '8px', background: 'rgba(255,255,255,0.02)', padding: '8px', borderRadius: '6px', borderLeft: '2px solid #fbbf24' }}>
-                  <strong style={{ color: '#F2F2F0' }}>👑 VidKing & VidEasy - Visual Sync</strong><br/>
-                  These servers power the live Progress Bar at the top of the screen. If the Host pauses, you will see a popup, but you must manually pause your own video to stay in sync.
+                  <strong style={{ color: '#F2F2F0' }}>🎬 CineSrc &amp; VidFast - Full Auto-Sync</strong><br/>
+                  Watch Parties support CineSrc and VidFast. When the Host plays, pauses, or skips, VOUXA automatically syncs everyone else&apos;s video to match!
                 </div>
 
                 <div style={{ marginTop: '12px', padding: '8px', background: 'rgba(123,16,22,0.1)', borderRadius: '6px', color: '#ff6b6b' }}>

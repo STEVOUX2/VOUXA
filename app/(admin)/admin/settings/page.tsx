@@ -13,13 +13,19 @@ export default async function AdminSettingsPage() {
     .from("vouxa_settings")
     .select("*")
     .eq("id", 1)
-    .single();
+    .maybeSingle();
 
-  const initialSettings = settings || {
-    maintenance_mode: false,
-    maintenance_text: 'We are currently performing maintenance. Please check back later.',
-    announcement_text: '',
-    server_warning_text: "If video isn't playing or buffering, try switching to another server. Try waiting on a server if it's loading, some take a bit of time. Some servers may contain a few ads."
+  const homepageCfg = (settings?.homepage_config as any) || {};
+  const defaultWarning =
+    "If video isn't playing or buffering, try switching to another server. Try waiting on a server if it's loading, some take a bit of time. Some servers may contain a few ads.";
+
+  const initialSettings = {
+    maintenance_mode: Boolean(settings?.maintenance_mode),
+    maintenance_text:
+      settings?.maintenance_text ||
+      'We are currently performing maintenance. Please check back later.',
+    announcement_text: settings?.announcement_text || '',
+    server_warning_text: homepageCfg?.server_warning_text || defaultWarning,
   };
 
   return (

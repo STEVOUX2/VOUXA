@@ -2,18 +2,25 @@
 
 import { useState } from 'react';
 import { updateSettings } from './actions';
-import { SaveIcon, AlertTriangleIcon } from 'lucide-react';
+import { SaveIcon, AlertTriangleIcon, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export function SettingsClient({ initialSettings }: { initialSettings: any }) {
   const [formData, setFormData] = useState(initialSettings);
   const [isSaving, setIsSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
-    await updateSettings(formData);
+    setStatusMsg(null);
+    const res = await updateSettings(formData);
     setIsSaving(false);
-    alert('Settings saved successfully!');
+    if (res?.error) {
+      setStatusMsg({ type: 'error', text: res.error });
+    } else {
+      setStatusMsg({ type: 'success', text: 'Settings saved and applied site-wide!' });
+      setTimeout(() => setStatusMsg(null), 4000);
+    }
   };
 
   return (
@@ -83,6 +90,26 @@ export function SettingsClient({ initialSettings }: { initialSettings: any }) {
           />
         </div>
         
+        {statusMsg && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              padding: '12px 16px',
+              borderRadius: '10px',
+              background: statusMsg.type === 'error' ? 'rgba(239, 68, 68, 0.12)' : 'rgba(34, 197, 94, 0.12)',
+              border: `1px solid ${statusMsg.type === 'error' ? 'rgba(239, 68, 68, 0.3)' : 'rgba(34, 197, 94, 0.3)'}`,
+              color: statusMsg.type === 'error' ? '#fca5a5' : '#86efac',
+              fontSize: '14px',
+              fontWeight: 600,
+            }}
+          >
+            {statusMsg.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+            {statusMsg.text}
+          </div>
+        )}
+
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '32px' }}>
           <button type="submit" disabled={isSaving} style={{
             background: '#7B1016', color: '#fff', padding: '12px 32px', borderRadius: '8px',

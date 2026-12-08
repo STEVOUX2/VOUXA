@@ -1,80 +1,116 @@
 import { generateMetadata as getSeoMetadata, generateTvSeriesJsonLd } from '@/lib/utils/seo';
+import { resolveAnimeMalMapping } from '@/lib/utils/animeMal';
+import { getPreferences } from '@/app/actions/user';
+import { getTmdbLanguage } from '@/lib/preferences';
+import { fetchTmdbJson } from '@/lib/tmdb/fetch';
 import { TvDetailClient } from './TvDetailClient';
 import { auth } from '@/auth';
 import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
+async function fetchTmdbTv(id: string, language: string = 'en-US') {
+  try {
+    const data = await fetchTmdbJson<any>(
+      `/tv/${id}?append_to_response=credits,images,videos,similar&language=${encodeURIComponent(language)}`,
+      { revalidate: 300, timeoutMs: 4500 }
+    );
+    return data?.success === false ? null : data;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchTmdbSeason(id: string, seasonNumber: number, language: string = 'en-US') {
+  try {
+    const data = await fetchTmdbJson<any>(
+      `/tv/${id}/season/${seasonNumber}?language=${encodeURIComponent(language)}`,
+      { revalidate: 300, timeoutMs: 4500 }
+    );
+    return data?.episodes || [];
+  } catch {
+    return [];
+  }
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  
-  try {
-    const KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-    const res = await fetch(`https://api.tmdb.org/3/tv/${id}?api_key=${KEY}&language=en-US`);
-    const tv = await res.json();
-    if (!tv || !tv.name) return getSeoMetadata({ title: 'TV Series Not Found', description: 'This TV series could not be found.', path: `/tv/${id}` });
-    
-    const image = tv.backdrop_path 
-      ? `https://image.tmdb.org/t/p/w1280${tv.backdrop_path}` 
-      : tv.poster_path 
-        ? `https://image.tmdb.org/t/p/w1280${tv.poster_path}` 
-        : undefined;
-
-    return getSeoMetadata({ 
-      title: tv.name, 
-      description: tv.overview, 
-      image,
-      path: `/tv/${id}`
-    });
-  } catch (error) {
+  const tv = await fetchTmdbTv(id);
+  if (!tv || !tv.name) {
     return getSeoMetadata({ title: 'TV Series Not Found', description: 'This TV series could not be found.', path: `/tv/${id}` });
   }
+
+  const image = tv.backdrop_path
+    ? `https://image.tmdb.org/t/p/w1280${tv.backdrop_path}`
+    : tv.poster_path
+      ? `https://image.tmdb.org/t/p/w1280${tv.poster_path}`
+      : undefined;
+
+  return getSeoMetadata({
+    title: tv.name,
+    description: tv.overview,
+    image,
+    path: `/tv/${id}`,
+  });
 }
 
 export default async function TvDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
-  
-  const KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-  let isAnime = false;
-  try {
-    const res = await fetch(`https://api.tmdb.org/3/tv/${id}?api_key=${KEY}&language=en-US`);
-    const tvShow = await res.json();
-    const isAnimation = tvShow.genres?.some((g: any) => g.id === 16);
-    const isJapanese = tvShow.origin_country?.includes('JP') || tvShow.original_language === 'ja';
-    if (isAnimation && isJapanese) {
-      isAnime = true;
-    }
-  } catch (err) {}
 
-  const targetCategory = isAnime ? 'anime' : 'tv';
+  const { preferences } = await getPreferences();
+  const tmdbLang = getTmdbLanguage(preferences?.language);
 
-  const session = await auth();
+  const [tv, season1Episodes, session, serversRes, settingsRes] = await Promise.all([
+    fetchTmdbTv(id, tmdbLang),
+    fetchTmdbSeason(id, 1, tmdbLang),
+    auth(),
+    supabase
+      .from('vouxa_servers')
+      .select('*')
+      .in('media_type', ['tv', 'anime', 'general'])
+      .eq('is_hidden', false)
+      .order('position', { ascending: true })
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('vouxa_settings')
+      .select('homepage_config')
+      .eq('id', 1)
+      .maybeSingle(),
+  ]);
+
+  const isAnimation = tv?.genres?.some((g: any) => g.id === 16);
+  const isJapanese = tv?.origin_country?.includes('JP') || tv?.original_language === 'ja';
+  const targetCategory = isAnimation && isJapanese ? 'anime' : 'tv';
+
+  const servers = (serversRes.data || []).filter(
+    (s: any) => s.media_type === targetCategory || s.media_type === 'general'
+  );
+
+  const animeMapping =
+    targetCategory === 'anime' && tv?.id ? await resolveAnimeMalMapping(tv.id, tv.seasons) : null;
+
+  const homepageCfg = (settingsRes.data?.homepage_config as any) || {};
+  const warningText =
+    homepageCfg?.server_warning_text ||
+    "If video isn't playing or buffering, try switching to another server. Try waiting on a server if it's loading, some take a bit of time. Some servers may contain a few ads.";
+
   const user = session?.user ?? null;
 
-  const { data: serversData } = await supabase
-    .from('vouxa_servers')
-    .select('*')
-    .or(`media_type.eq.${targetCategory},media_type.eq.general`)
-    .eq('is_hidden', false)
-    .order('position', { ascending: true })
-    .order('created_at', { ascending: true });
+  const { data: historyRow } = user && tv?.id
+    ? await supabase
+        .from('user_history')
+        .select('last_position, runtime')
+        .eq('user_id', user.id)
+        .eq('tmdb_id', String(tv.id))
+        .eq('media_type', 'tv')
+        .maybeSingle()
+    : { data: null };
 
-  const servers = serversData || [];
-
-  const { data: settings } = await supabase
-    .from('vouxa_settings')
-    .select('server_warning_text')
-    .eq('id', 1)
-    .single();
-
-  const warningText = settings?.server_warning_text || "If video isn't playing or buffering, try switching to another server. Try waiting on a server if it's loading, some take a bit of time. Some servers may contain a few ads.";
-  
-  let tv = null;
-  try {
-    const res = await fetch(`https://api.tmdb.org/3/tv/${id}?api_key=${KEY}&language=en-US`);
-    tv = await res.json();
-  } catch (err) {}
+  const initialStartSeconds =
+    (historyRow?.last_position ?? 0) > 0
+      ? Math.floor(historyRow!.last_position)
+      : (historyRow?.runtime || 0) * 60;
 
   return (
     <>
@@ -84,11 +120,16 @@ export default async function TvDetailPage({ params }: { params: Promise<{ id: s
           dangerouslySetInnerHTML={{ __html: JSON.stringify(generateTvSeriesJsonLd(tv)) }}
         />
       )}
-      <TvDetailClient 
-        idParam={id} 
-        initialServers={servers} 
-        warningText={warningText} 
+      <TvDetailClient
+        idParam={id}
+        initialTv={tv}
+        initialEpisodes={season1Episodes}
+        initialServers={servers}
+        animeMapping={animeMapping}
+        warningText={warningText}
         currentUserId={user?.id}
+        preferences={preferences}
+        initialStartSeconds={initialStartSeconds}
       />
     </>
   );

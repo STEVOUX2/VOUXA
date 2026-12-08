@@ -3,6 +3,10 @@
 import { useState, useEffect } from 'react';
 import { HeroSection } from '@/components/ui/HeroSection';
 import { CategoryRow } from '@/components/ui/CategoryRow';
+import { VouxaLoader } from '@/components/ui/VouxaLoader';
+
+const TV_CACHE_KEY = 'vouxa_tv_cache_v1';
+const CACHE_TTL = 5 * 60 * 1000;
 
 interface TvData {
   hero: any[];
@@ -22,37 +26,69 @@ export function TvShowsClient() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem(TV_CACHE_KEY);
+      if (raw) {
+        const { ts, payload } = JSON.parse(raw);
+        if (Date.now() - ts < CACHE_TTL && payload) {
+          setData(payload);
+          return;
+        }
+      }
+    } catch {}
+
     const KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
     if (!KEY) { setError('Missing TMDB API key'); return; }
 
     const get = (endpoint: string) =>
-      fetch(`https://api.tmdb.org/3/${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${KEY}&language=en-US`)
+      fetch(`https://api.tmdb.org/3/${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${KEY}&language=en-US`, {
+        signal: AbortSignal.timeout(5000),
+      })
         .then(r => r.ok ? r.json() : Promise.reject(r.status))
         .then(j => (j.results || j).map((m: any) => ({ ...m, media_type: 'tv' })))
         .catch(() => []);
 
-    Promise.all([
-      get('trending/tv/day'),
+    const phase2Promise = Promise.all([
       get('tv/popular'),
       get('tv/top_rated'),
-      get('discover/tv?with_genres=10759'), // Action & Adventure
-      get('discover/tv?with_genres=35'),    // Comedy
-      get('discover/tv?with_genres=10765'), // Sci-Fi & Fantasy
-      get('discover/tv?with_genres=16'),    // Animation
-      get('discover/tv?with_genres=18'),    // Drama
-      get('discover/tv?with_genres=80'),    // Crime
-    ]).then(([trending, popular, topRated, action, comedy, scifi, animation, drama, crime]) => {
-      setData({
+      get('discover/tv?with_genres=10759'),
+      get('discover/tv?with_genres=35'),
+      get('discover/tv?with_genres=10765'),
+      get('discover/tv?with_genres=16'),
+      get('discover/tv?with_genres=18'),
+      get('discover/tv?with_genres=80'),
+    ]);
+
+    get('trending/tv/day').then((trending) => {
+      const basePayload: TvData = {
         hero: trending.slice(0, 20),
         trending: trending.slice(0, 20),
-        popular: popular.slice(0, 20),
-        topRated: topRated.slice(0, 20),
-        action: action.slice(0, 20),
-        comedy: comedy.slice(0, 20),
-        scifi: scifi.slice(0, 20),
-        animation: animation.slice(0, 20),
-        drama: drama.slice(0, 20),
-        crime: crime.slice(0, 20),
+        popular: [],
+        topRated: [],
+        action: [],
+        comedy: [],
+        scifi: [],
+        animation: [],
+        drama: [],
+        crime: [],
+      };
+      setData(basePayload);
+
+      phase2Promise.then(([popular, topRated, action, comedy, scifi, animation, drama, crime]) => {
+        const payload: TvData = {
+          hero: trending.slice(0, 20),
+          trending: trending.slice(0, 20),
+          popular: popular.slice(0, 20),
+          topRated: topRated.slice(0, 20),
+          action: action.slice(0, 20),
+          comedy: comedy.slice(0, 20),
+          scifi: scifi.slice(0, 20),
+          animation: animation.slice(0, 20),
+          drama: drama.slice(0, 20),
+          crime: crime.slice(0, 20),
+        };
+        setData(payload);
+        try { localStorage.setItem(TV_CACHE_KEY, JSON.stringify({ ts: Date.now(), payload })); } catch {}
       });
     }).catch(() => setError('Failed to load TV shows'));
   }, []);
@@ -62,15 +98,7 @@ export function TvShowsClient() {
   }
 
   if (!data) {
-    return (
-      <div style={{ background: '#080808', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
-          <div style={{ width: '36px', height: '36px', borderRadius: '50%', border: '2px solid rgba(123,16,22,0.2)', borderTop: '2px solid #7B1016', animation: 'spin 0.9s linear infinite' }} />
-          <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-          <span style={{ color: '#4E4E4E', fontSize: '13px', letterSpacing: '0.06em' }}>LOADING</span>
-        </div>
-      </div>
-    );
+    return <VouxaLoader fullScreen={true} />;
   }
 
   return (

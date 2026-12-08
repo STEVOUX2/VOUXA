@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { createClient } from "@/lib/supabase/client";
+import { logout } from "@/app/auth/actions";
 
 interface AdminSidebarProps {
   email: string;
@@ -15,11 +15,8 @@ export default function AdminSidebar({ email }: AdminSidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
-  const supabase = createClient();
-
   const handleLogout = async () => {
-    await supabase.auth.signOut();
-    window.location.href = "/";
+    await logout();
   };
 
   const navItems = [

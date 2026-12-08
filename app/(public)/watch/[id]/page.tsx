@@ -1,3 +1,4 @@
+import { auth } from '@/auth';
 import { createClient } from '@/lib/supabase/server';
 import { WatchClient } from './WatchClient';
 import { redirect } from 'next/navigation';
@@ -11,10 +12,10 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   let subtitles: any[] = [];
 
   if (isUuid) {
-    const { data } = await supabase.from('movies').select('*').eq('id', id).single();
+    const { data } = await supabase.from('movies').select('*').eq('id', id).maybeSingle();
     movie = data;
   } else {
-    const { data } = await supabase.from('movies').select('*').eq('tmdb_id', parseInt(id)).single();
+    const { data } = await supabase.from('movies').select('*').eq('tmdb_id', parseInt(id)).maybeSingle();
     movie = data;
   }
 
@@ -24,9 +25,8 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
     const { data } = await supabase.from('subtitles').select('*').eq('movie_id', movie.id);
     subtitles = data || [];
     
-    // Fetch user history to get exact resume time
-    const { data: sessionData } = await supabase.auth.getSession();
-    const user = sessionData?.session?.user;
+    const session = await auth();
+    const user = session?.user;
     
     if (!user) {
       redirect('/auth/signin');
@@ -35,13 +35,13 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
     if (user) {
       const { data: history } = await supabase
         .from('user_history')
-        .select('runtime')
+        .select('last_position, runtime')
         .eq('user_id', user.id)
         .eq('tmdb_id', movie.tmdb_id?.toString() || id)
-        .single();
+        .maybeSingle();
       
-      if (history && history.runtime) {
-        initialRuntime = history.runtime;
+      if (history) {
+        initialRuntime = history.last_position > 0 ? history.last_position : (history.runtime || 0) * 60;
       }
     }
   }

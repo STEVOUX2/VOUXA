@@ -8,6 +8,7 @@ import { CategoryNavigation } from '@/components/ui/CategoryNavigation';
 import { HeroSection } from '@/components/ui/HeroSection';
 import { CategoryRow } from '@/components/ui/CategoryRow';
 import { MovieCard } from '@/components/ui/MovieCard';
+import { VouxaLoader } from '@/components/ui/VouxaLoader';
 
 interface MovieData {
   hero: any[];
@@ -67,7 +68,9 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
     if (!KEY) { setFatalError('Missing TMDB API key'); return; }
 
     const get = (endpoint: string) =>
-      fetch(`https://api.tmdb.org/3/${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${KEY}&language=en-US`)
+      fetch(`https://api.tmdb.org/3/${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${KEY}&language=en-US`, {
+        signal: AbortSignal.timeout(5000),
+      })
         .then(r => r.ok ? r.json() : Promise.reject(r.status))
         .then(j => j.results || j)
         .catch(() => []);
@@ -83,7 +86,17 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
       setPhase1Done(true);
       setPhase2Done(true);
     } else {
-      get('trending/all/day').then(trending => {
+      const trendingPromise = get('trending/all/day');
+      const phase2Promise = Promise.all([
+        get('movie/top_rated'),
+        get('discover/movie?with_genres=35'),
+        Promise.all([
+          fetch(`https://api.tmdb.org/3/movie/popular?api_key=${KEY}&language=en-US&page=1`).then(r => r.json()),
+          fetch(`https://api.tmdb.org/3/movie/popular?api_key=${KEY}&language=en-US&page=2`).then(r => r.json()),
+        ]).then(pages => Array.from(new Map(pages.flatMap((p: any) => p.results || []).map((m: any) => [m.id, m])).values())),
+      ]);
+
+      trendingPromise.then(trending => {
         if (!trending.length) { setFatalError('No content'); return; }
         const mapped = trending.map((m: any) => ({ ...m, media_type: m.media_type || 'movie' }));
         setHeroMovies(mapped.slice(0, 20));
@@ -91,14 +104,7 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
         setTrendingRow(mapped.slice(1, 21));
         setPhase1Done(true);
 
-        Promise.all([
-          get('movie/top_rated'),
-          get('discover/movie?with_genres=35'),
-          Promise.all([
-            fetch(`https://api.tmdb.org/3/movie/popular?api_key=${KEY}&language=en-US&page=1`).then(r => r.json()),
-            fetch(`https://api.tmdb.org/3/movie/popular?api_key=${KEY}&language=en-US&page=2`).then(r => r.json()),
-          ]).then(pages => Array.from(new Map(pages.flatMap((p: any) => p.results || []).map((m: any) => [m.id, m])).values())),
-        ]).then(([tr, com, pop]) => {
+        phase2Promise.then(([tr, com, pop]) => {
           const topRatedData = (tr as any[]).slice(0, 20).map((m: any) => ({ ...m, media_type: 'movie' }));
           const comedyData   = (com as any[]).slice(0, 20).map((m: any) => ({ ...m, media_type: 'movie' }));
           const popularData  = (pop as any[]).map((m: any) => ({ ...m, media_type: m.media_type || 'movie' }));
@@ -119,7 +125,7 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
       mediaType: item.media_type,
       title: item.title || null,
       posterPath: item.poster_path || null,
-      runtime: item.runtime || 0,
+      runtime: item.last_position > 0 ? item.last_position : (item.runtime || 0) * 60,
       duration: item.duration || 0,
       watchedAt: item.last_watched_at ? new Date(item.last_watched_at).getTime() : Date.now(),
     }));
@@ -130,6 +136,7 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
         const matchingSupa = supabaseItems.find((s: any) => s.tmdbId === l.tmdbId && s.mediaType === l.mediaType);
         return {
           ...l,
+          runtime: Math.max(l.runtime || 0, matchingSupa?.runtime || 0),
           duration: l.duration || matchingSupa?.duration || 0
         };
       }),
@@ -206,24 +213,7 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
   }
 
   if (!phase1Done) {
-    return (
-      <div style={{ background: '#080808', minHeight: '100vh' }}>
-        <div style={{ width: '100%', height: '100vh', background: 'linear-gradient(135deg, #0E0E0E 0%, #111 50%, #0E0E0E 100%)', position: 'relative', overflow: 'hidden' }}>
-          <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.02) 50%, transparent 100%)', animation: 'shimmer 1.6s infinite', backgroundSize: '400px 100%' }} />
-          <style>{`@keyframes shimmer{0%{background-position:-400px 0}100%{background-position:400px 0}}`}</style>
-          <div style={{ position: 'absolute', bottom: '80px', left: '80px' }}>
-            <div style={{ width: '320px', height: '56px', background: 'rgba(255,255,255,0.04)', borderRadius: '8px', marginBottom: '16px' }} />
-            <div style={{ width: '200px', height: '14px', background: 'rgba(255,255,255,0.03)', borderRadius: '4px', marginBottom: '10px' }} />
-            <div style={{ width: '380px', height: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: '4px', marginBottom: '6px' }} />
-            <div style={{ width: '300px', height: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: '4px', marginBottom: '28px' }} />
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <div style={{ width: '110px', height: '44px', background: 'rgba(255,255,255,0.06)', borderRadius: '999px' }} />
-              <div style={{ width: '110px', height: '44px', background: 'rgba(255,255,255,0.04)', borderRadius: '999px' }} />
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    return <VouxaLoader fullScreen={true} />;
   }
 
   return (
@@ -292,8 +282,9 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
               {continueWatchingItems.map((item: any) => {
                 const posterUrl = item.posterPath ? `https://image.tmdb.org/t/p/w780${item.posterPath}` : ''; // Use higher resolution poster/backdrop
                 const href = item.mediaType === 'tv' ? `/tv/${item.tmdbId}?play=true` : `/movie/${item.tmdbId}?play=true`;
-                const estimatedTotal = item.totalDuration || (item.mediaType === 'tv' ? 45 : 100);
-                const pct = Math.min(100, Math.round(((item.runtime || 0) / estimatedTotal) * 100));
+                const estimatedTotalMinutes = item.totalDuration || (item.mediaType === 'tv' ? 45 : 100);
+                const estimatedTotalSeconds = estimatedTotalMinutes * 60;
+                const pct = Math.min(100, Math.round(((item.runtime || 0) / estimatedTotalSeconds) * 100));
                 return (
                   <a key={`${item.tmdbId}-${item.mediaType}`} href={href} className="cw-card-wrapper" style={{ textDecoration: 'none', flexShrink: 0, display: 'block' }}>
                     <div className="cw-card-inner" style={{ borderRadius: '14px', overflow: 'hidden', background: '#080808', border: '1px solid rgba(255,255,255,0.07)', transition: 'transform 0.25s, box-shadow 0.25s' }}

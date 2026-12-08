@@ -16,9 +16,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { template, to, name, data, token } = body;
 
-    // Optional basic authentication check (e.g. from internal scripts/auth files)
+    // Require Authorization header matching internal secret
     const authHeader = request.headers.get('authorization');
-    if (authHeader && authHeader !== `Bearer ${EMAIL_SECRET}`) {
+    if (!authHeader || authHeader !== `Bearer ${EMAIL_SECRET}`) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

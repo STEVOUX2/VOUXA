@@ -45,7 +45,7 @@ export default function ReviewsClient({ initialReviews }: ReviewsClientProps) {
         const promises = initialReviews.map(async (review) => {
           const type = review.media_type === 'tv' ? 'tv' : 'movie';
           try {
-            const res = await fetch(`https://api.themoviedb.org/3/${type}/${review.item_id}?api_key=${apiKey}`);
+            const res = await fetch(`https://api.tmdb.org/3/${type}/${review.item_id}?api_key=${apiKey}`, { signal: AbortSignal.timeout(5000) });
             if (!res.ok) throw new Error("TMDB Error");
             const data = await res.json();
             return {

@@ -7,7 +7,7 @@ import { generateMetadata as getSeoMetadata, generatePersonJsonLd } from '@/lib/
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
   const supabase = await createClient();
-  const { data: profile } = await supabase.from('profiles').select('*').eq('username', username).single();
+  const { data: profile } = await supabase.from('profiles').select('*').eq('username', username).maybeSingle();
   
   if (!profile) return getSeoMetadata({ title: 'User Not Found', path: `/u/${username}` });
   
@@ -24,14 +24,14 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
   const { username } = await params;
   const supabase = await createClient();
 
-  const { data: profile } = await supabase.from('profiles').select('*').eq('username', username).single();
+  const { data: profile } = await supabase.from('profiles').select('*').eq('username', username).maybeSingle();
   if (!profile) notFound();
 
   const [{ data: reviews }, { data: favorites }, { data: playlists }, { data: pointsRow }, { count: watchCount }, { data: allAchievements }, { data: earnedAchievements }] = await Promise.all([
     supabase.from('reviews').select('*').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(4),
     supabase.from('user_favorites').select('*').eq('user_id', profile.id).limit(8),
     supabase.from('playlists').select('*, playlist_items(count)').eq('user_id', profile.id).eq('is_public', true),
-    supabase.from('user_points').select('total_points').eq('user_id', profile.id).single(),
+    supabase.from('user_points').select('total_points').eq('user_id', profile.id).maybeSingle(),
     supabase.from('user_history').select('id', { count: 'exact', head: true }).eq('user_id', profile.id),
     supabase.from('achievements').select('*'),
     supabase.from('user_achievements').select('*').eq('user_id', profile.id)

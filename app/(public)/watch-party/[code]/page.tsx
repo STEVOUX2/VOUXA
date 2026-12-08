@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { WatchPartyRoom } from './WatchPartyRoom';
 import { generateMetadata as getSeoMetadata } from '@/lib/utils/seo';
 import { auth } from '@/auth';
+import { isWatchPartyServer } from '@/lib/utils/cinesrc';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,12 +63,14 @@ export default async function WatchPartyRoomPage({ params }: { params: Promise<{
     .order('position', { ascending: true })
     .order('created_at', { ascending: true });
 
+  const watchPartyServers = (serversData || []).filter(isWatchPartyServer);
+
   return (
     <WatchPartyRoom
       party={party}
       initialMessages={messages || []}
       initialMembers={members || []}
-      initialServers={serversData || []}
+      initialServers={watchPartyServers}
       currentUserId={session.user.id || ''}
       currentUserName={displayName}
       currentUserAvatar={profile?.avatar_url || null}

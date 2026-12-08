@@ -1,8 +1,34 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeft, Check, ChevronDown, CircleHelp, Maximize, Minimize } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  CircleHelp,
+  FastForward,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  ShieldAlert,
+  ShieldCheck,
+  Subtitles,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type { ServerCapabilities } from '@/lib/utils/serverCapabilities';
 import styles from './PlayerToolbar.module.css';
+
+const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
+
+export type ExternalSubtitleOption = {
+  id?: string | number;
+  label: string;
+  url: string;
+};
 
 type Props = {
   title: string;
@@ -13,14 +39,74 @@ type Props = {
   onClose: () => void;
   onFullscreen: () => void;
   warningText?: string;
+  shieldEnabled?: boolean;
+  onToggleShield?: () => void;
+  capabilities?: ServerCapabilities;
+  canRemoteControl?: boolean;
+  isPlaying?: boolean;
+  isMuted?: boolean;
+  playbackRate?: number;
+  onTogglePlayPause?: () => void;
+  onSeekBy?: (deltaSeconds: number) => void;
+  onToggleMute?: () => void;
+  onChangeSpeed?: (rate: number) => void;
+  /** Shown ONLY on VidLink & VidPrime when viewing mapped Anime episodes */
+  showAnimeSubDub?: boolean;
+  animeVoice?: 'sub' | 'dub';
+  onChangeAnimeVoice?: (voice: 'sub' | 'dub') => void;
+  /** Shown ONLY on CineSrc for TV & Anime */
+  showAutoSkip?: boolean;
+  autoSkip?: boolean;
+  onToggleAutoSkip?: () => void;
+  /** Shown ONLY on VidLink when custom DB VTT subtitles exist */
+  showExternalSubs?: boolean;
+  externalSubtitles?: ExternalSubtitleOption[];
+  selectedExternalSubIndex?: number;
+  onChangeExternalSub?: (index: number) => void;
 };
 
-export function PlayerToolbar({ title, episode, servers, selectedServer, onServerChange, onClose, onFullscreen, warningText }: Props) {
+export function PlayerToolbar({
+  title,
+  episode,
+  servers,
+  selectedServer,
+  onServerChange,
+  onClose,
+  onFullscreen,
+  warningText,
+  shieldEnabled = true,
+  onToggleShield,
+  capabilities,
+  canRemoteControl = false,
+  isPlaying = false,
+  isMuted = false,
+  playbackRate = 1,
+  onTogglePlayPause,
+  onSeekBy,
+  onToggleMute,
+  onChangeSpeed,
+  showAnimeSubDub = false,
+  animeVoice = 'sub',
+  onChangeAnimeVoice,
+  showAutoSkip = false,
+  autoSkip = true,
+  onToggleAutoSkip,
+  showExternalSubs = false,
+  externalSubtitles = [],
+  selectedExternalSubIndex = -1,
+  onChangeExternalSub,
+}: Props) {
   const selectId = useId();
   const help = useRef<HTMLDetailsElement>(null);
   const serverMenu = useRef<HTMLDivElement>(null);
   const serverTrigger = useRef<HTMLButtonElement>(null);
   const [serverOpen, setServerOpen] = useState(false);
+
+  const canPlayPause = capabilities ? capabilities.canPlayPause : canRemoteControl;
+  const canSeek = capabilities ? capabilities.canSeek : canRemoteControl;
+  const canVolume = capabilities ? capabilities.canVolume : false;
+  const canSpeed = capabilities ? capabilities.canSpeed : false;
+
   useEffect(() => {
     if (serverOpen) serverMenu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
   }, [serverOpen]);
@@ -46,6 +132,13 @@ export function PlayerToolbar({ title, episode, servers, selectedServer, onServe
     };
   }, []);
 
+  const cycleSpeed = () => {
+    if (!onChangeSpeed) return;
+    const idx = SPEED_OPTIONS.indexOf(playbackRate);
+    const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
+    onChangeSpeed(next);
+  };
+
   return <header className={styles.toolbar} aria-label="Player controls">
     <button className={styles.iconButton} onClick={onClose} aria-label="Close player and return to details" title="Back to details"><ArrowLeft size={19} /></button>
     <div className={styles.heading}>
@@ -53,6 +146,114 @@ export function PlayerToolbar({ title, episode, servers, selectedServer, onServe
       {episode && <p title={episode}>{episode}</p>}
     </div>
     <div className={styles.controls}>
+      {canSeek && onSeekBy && (
+        <button
+          className={styles.iconButton}
+          onClick={() => onSeekBy(-10)}
+          aria-label="Rewind 10 seconds"
+          title="Rewind 10s without clicking player (← / J)"
+        >
+          <RotateCcw size={16} />
+        </button>
+      )}
+      {canPlayPause && onTogglePlayPause && (
+        <button
+          className={styles.iconButton}
+          onClick={onTogglePlayPause}
+          aria-label={isPlaying ? 'Pause video safely' : 'Play video safely'}
+          title={isPlaying ? 'Pause without clicking player (Space)' : 'Play without clicking player (Space)'}
+        >
+          {isPlaying ? <Pause size={17} /> : <Play size={17} />}
+        </button>
+      )}
+      {canSeek && onSeekBy && (
+        <button
+          className={styles.iconButton}
+          onClick={() => onSeekBy(10)}
+          aria-label="Forward 10 seconds"
+          title="Forward 10s without clicking player (→ / L)"
+        >
+          <RotateCw size={16} />
+        </button>
+      )}
+      {canVolume && onToggleMute && (
+        <button
+          className={styles.iconButton}
+          onClick={onToggleMute}
+          aria-label={isMuted ? 'Unmute video' : 'Mute video'}
+          title={isMuted ? 'Unmute without clicking player (M)' : 'Mute without clicking player (M)'}
+        >
+          {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+        </button>
+      )}
+      {canSpeed && onChangeSpeed && (
+        <button
+          className={styles.pillButton}
+          onClick={cycleSpeed}
+          aria-label={`Playback speed ${playbackRate}x. Click to cycle speed.`}
+          title="Playback speed (supported on this server)"
+        >
+          {playbackRate}×
+        </button>
+      )}
+      {showAnimeSubDub && onChangeAnimeVoice && (
+        <div className={styles.segmented} role="group" aria-label="Anime audio track">
+          <button
+            className={animeVoice === 'sub' ? styles.segmentActive : undefined}
+            onClick={() => onChangeAnimeVoice('sub')}
+            title="Japanese audio with subtitles"
+          >
+            SUB
+          </button>
+          <button
+            className={animeVoice === 'dub' ? styles.segmentActive : undefined}
+            onClick={() => onChangeAnimeVoice('dub')}
+            title="English dubbed audio (falls back to Sub if unavailable)"
+          >
+            DUB
+          </button>
+        </div>
+      )}
+      {showAutoSkip && onToggleAutoSkip && (
+        <button
+          className={`${styles.pillButton} ${autoSkip ? styles.pillActive : ''}`}
+          onClick={onToggleAutoSkip}
+          aria-pressed={autoSkip}
+          title="Auto-Skip intro & recap on CineSrc"
+        >
+          <FastForward size={13} aria-hidden="true" />
+          <span>Skip {autoSkip ? 'ON' : 'OFF'}</span>
+        </button>
+      )}
+      {showExternalSubs && externalSubtitles.length > 0 && onChangeExternalSub && (
+        <label className={styles.subPicker} title="Inject custom Vouxa subtitles into VidLink">
+          <Subtitles size={14} aria-hidden="true" />
+          <select
+            aria-label="Custom subtitle track"
+            value={selectedExternalSubIndex}
+            onChange={(e) => onChangeExternalSub(Number(e.target.value))}
+          >
+            <option value={-1}>Subs: Default</option>
+            {externalSubtitles.map((sub, idx) => (
+              <option key={sub.id ?? idx} value={idx}>
+                {sub.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {onToggleShield && (
+        <button
+          className={`${styles.shieldButton} ${shieldEnabled ? styles.shieldOn : styles.shieldOff}`}
+          onClick={onToggleShield}
+          aria-pressed={shieldEnabled}
+          aria-label={shieldEnabled ? 'Ad & Redirect Shield is ON. Click to switch to compatibility mode.' : 'Ad & Redirect Shield is OFF (Compatibility Mode). Click to turn ON.'}
+          title={shieldEnabled ? 'Ad Shield ON — blocks popups & redirects. Click if video refuses to load.' : 'Compatibility Mode — Shield OFF. Click to re-enable popup & redirect blocking.'}
+        >
+          {shieldEnabled ? <ShieldCheck size={15} aria-hidden="true" /> : <ShieldAlert size={15} aria-hidden="true" />}
+          <span>{shieldEnabled ? 'Shield ON' : 'Compat'}</span>
+        </button>
+      )}
       <div ref={serverMenu} className={styles.server} onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) setServerOpen(false);
       }} onKeyDown={event => {
@@ -83,8 +284,9 @@ export function PlayerToolbar({ title, episode, servers, selectedServer, onServe
         <summary className={styles.iconButton} aria-label="Playback help" title="Playback help"><CircleHelp size={18} /></summary>
         <div className={styles.popover}>
           <strong>Trouble playing?</strong>
-          <p>{warningText || 'Give the video a moment to load. If playback stalls, try another server.'}</p>
-          <span>Switching servers reloads the player.</span>
+          <p>{warningText || 'Ad Shield blocks popup tabs and redirects.'}</p>
+          <p>If any server is not working, not showing, or showing an error like &quot;please disable sandbox&quot;, turn off Shield to Compat (tap &quot;Shield ON&quot; in the toolbar).</p>
+          <span>Switching servers, audio, or Shield mode reloads the player.</span>
         </div>
       </details>
       <button className={styles.iconButton} onClick={onFullscreen} aria-label="Enter fullscreen" title="Fullscreen"><Maximize size={18} /></button>

@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
       .from('profiles')
       .select('id')
       .eq('email', email.toLowerCase())
-      .single();
+      .maybeSingle();
 
     if (existingEmail) {
       return NextResponse.json({ error: 'An account with this email already exists.' }, { status: 409 });
@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
       .from('profiles')
       .select('id')
       .eq('username', username.toLowerCase())
-      .single();
+      .maybeSingle();
 
     if (existingUsername) {
       return NextResponse.json({ error: 'This username is already taken.' }, { status: 409 });

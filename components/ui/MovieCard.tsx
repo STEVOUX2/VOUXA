@@ -45,7 +45,7 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
   useEffect(() => {
     if (isHovered && watchlistStatus === null) {
       setWatchlistStatus('loading');
-      checkWatchlist(movie.id || movie.tmdb_id, movie.media_type || 'movie').then(res => {
+      checkWatchlist(movie.tmdb_id || movie.id, movie.media_type || 'movie').then(res => {
         setWatchlistStatus(res.inWatchlist ? 'in' : 'out');
       });
     }
@@ -58,26 +58,37 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
     if (watchlistStatus === 'loading') return;
     
     const mediaType = movie.media_type || 'movie';
-    const id = movie.id || movie.tmdb_id;
+    const id = movie.tmdb_id || movie.id;
+    const prevStatus = watchlistStatus === 'in' ? 'in' : 'out';
     
     setWatchlistStatus('loading');
     
-    if (watchlistStatus === 'in') {
+    if (prevStatus === 'in') {
       const res = await removeFromWatchlist(id, mediaType);
-      if (res.success) setWatchlistStatus('out');
-      else if (res.error === 'You must be logged in.') setAuthOpen(true);
+      if (res.success) {
+        setWatchlistStatus('out');
+        return;
+      }
+      if (res.error?.toLowerCase().includes('logged in')) {
+        setWatchlistStatus(prevStatus);
+        setAuthOpen(true);
+        return;
+      }
     } else {
       const res = await addToWatchlist(id, mediaType);
-      if (res.success) setWatchlistStatus('in');
-      else if (res.error === 'You must be logged in to add to your watchlist.') setAuthOpen(true);
+      if (res.success) {
+        setWatchlistStatus('in');
+        return;
+      }
+      if (res.error?.toLowerCase().includes('logged in')) {
+        setWatchlistStatus(prevStatus);
+        setAuthOpen(true);
+        return;
+      }
     }
-    
-    if (!authOpen) {
-      // If error didn't trigger auth, reset to previous state
-      checkWatchlist(id, mediaType).then(res => {
-        setWatchlistStatus(res.inWatchlist ? 'in' : 'out');
-      });
-    }
+
+    const res = await checkWatchlist(id, mediaType);
+    setWatchlistStatus(res.inWatchlist ? 'in' : 'out');
   };
 
   const imageUrl = isLandscape
@@ -114,9 +125,9 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
   return (
     <motion.div
       className={`home-media-card ${isLandscape ? 'landscape-card' : ''}`}
-      initial={{ opacity: 0, y: 10 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: Math.min(index * 0.04, 0.6), ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.24, delay: Math.min(index * 0.015, 0.15), ease: [0.22, 1, 0.36, 1] }}
       style={{ flexShrink: 0, cursor: 'pointer', width: cardWidth, position: 'relative' }}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}

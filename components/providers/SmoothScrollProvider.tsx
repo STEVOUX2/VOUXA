@@ -20,8 +20,8 @@ export function SmoothScrollProvider({ children }: { children: React.ReactNode }
     <ReactLenis 
       root 
       options={{
-        lerp: 0.08, // Smooth linear interpolation for guaranteed 60fps
-        duration: 1.5,
+        lerp: 0.14,
+        duration: 0.9,
         smoothWheel: true,
         wheelMultiplier: 1.0,
         touchMultiplier: 2.0,

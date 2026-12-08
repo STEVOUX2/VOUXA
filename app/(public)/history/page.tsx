@@ -32,11 +32,14 @@ export default async function HistoryPage() {
   // Fetch history from Supabase
   const { data } = await supabase
     .from('user_history')
-    .select('tmdb_id, media_type, runtime')
+    .select('tmdb_id, media_type, runtime, last_position')
     .eq('user_id', user.id)
     .order('last_watched_at', { ascending: false });
 
-  const items = data || [];
+  const items = (data || []).map((row: any) => ({
+    ...row,
+    runtime: row.last_position > 0 ? row.last_position : (row.runtime || 0) * 60,
+  }));
 
   return (
     <div style={{ minHeight: '100vh', background: '#080808', paddingTop: '120px', paddingBottom: '120px', fontFamily: 'Inter, system-ui, sans-serif' }}>

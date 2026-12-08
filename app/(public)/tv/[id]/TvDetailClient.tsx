@@ -1,26 +1,44 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import actionStyles from '@/components/ui/MediaActions.module.css';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MovieCard } from '@/components/ui/MovieCard';
 import Image from 'next/image';
 import { PlayerToolbar, ExitPlayerFullscreen } from '@/components/ui/PlayerToolbar';
+import { PlayerShieldNotice } from '@/components/ui/PlayerShieldNotice';
+import { VouxaLoader } from '@/components/ui/VouxaLoader';
+import { usePlayerShield } from '@/lib/hooks/usePlayerShield';
+import { useHeroTrailer } from '@/lib/hooks/useHeroTrailer';
 import { AuthModal } from '@/components/ui/AuthModal';
-import { addToWatchlist, removeFromWatchlist, checkWatchlist, logHistory, createWatchParty } from '@/app/actions/user';
+import { DownloadModal } from '@/components/ui/DownloadModal';
+import { addToWatchlist, removeFromWatchlist, checkWatchlist, toggleFavorite, checkFavorite, logHistory, createWatchParty } from '@/app/actions/user';
+import { buildCineSrcWatchPartyUrl } from '@/lib/utils/cinesrc';
+import { buildServerEmbedUrl } from '@/lib/utils/embedUrl';
+import { resolveAnimeEpisodeTarget, type AnimeMalMapping } from '@/lib/utils/animeMal';
 import { Sparkles, CheckCircle, AlertCircle } from 'lucide-react';
 
-export function TvDetailClient({ idParam, currentUserId, initialServers = [], warningText }: { idParam: string, currentUserId?: string, initialServers?: any[], warningText?: string }) {
+function pickTvTrailer(videosData: any): string | null {
+  const allVideos = (videosData?.results || []).filter((v: any) => v.site === 'YouTube');
+  const pick =
+    allVideos.find((v: any) => v.type === 'Trailer' && v.official) ||
+    allVideos.find((v: any) => v.type === 'Trailer') ||
+    allVideos[0];
+  return pick?.key || null;
+}
+
+export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = [], currentUserId, initialServers = [], animeMapping = null, warningText, preferences, initialStartSeconds = 0 }: { idParam: string, initialTv?: any, initialEpisodes?: any[], currentUserId?: string, initialServers?: any[], animeMapping?: AnimeMalMapping | null, warningText?: string, preferences?: any, initialStartSeconds?: number }) {
   const router = useRouter();
-  const [tv, setTv] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const initialValidSeasons = (initialTv?.seasons || []).filter((s: any) => s.season_number > 0);
+  const defaultSeason = initialValidSeasons[0]?.season_number ?? 1;
+
+  const [tv, setTv] = useState<any>(initialTv);
+  const [loading, setLoading] = useState(!initialTv);
   const [error, setError] = useState<string | null>(null);
   
-  const [trailerKey, setTrailerKey] = useState<string | null>(null);
-  const [muted, setMuted] = useState(true);
-  const [showTrailer, setShowTrailer] = useState(false);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [trailerKey, setTrailerKey] = useState<string | null>(() => pickTvTrailer(initialTv?.videos));
+  const playerIframeRef = useRef<HTMLIFrameElement>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
@@ -29,17 +47,229 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
   };
 
   // Episodes specific state
-  const [seasons, setSeasons] = useState<any[]>([]);
-  const [selectedSeason, setSelectedSeason] = useState<number>(1);
+  const [seasons, setSeasons] = useState<any[]>(initialValidSeasons);
+  const [selectedSeason, setSelectedSeason] = useState<number>(defaultSeason);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [episodes, setEpisodes] = useState<any[]>([]);
+  const [episodes, setEpisodes] = useState<any[]>(defaultSeason === 1 ? initialEpisodes : []);
   const [episodesLoading, setEpisodesLoading] = useState(false);
+  const usedInitialEpisodesRef = useRef(defaultSeason === 1 && initialEpisodes.length > 0);
   const [searchQuery, setSearchQuery] = useState('');
   const [startSeconds, setStartSeconds] = useState(0);
 
   const [watchEpisode, setWatchEpisode] = useState<{s: number, e: number, name: string} | null>(null);
+  const {
+    iframeRef,
+    embedUrl: trailerEmbedUrl,
+    muted,
+    showTrailer,
+    handleIframeLoad,
+    toggleMute,
+  } = useHeroTrailer(trailerKey, !!watchEpisode);
+  const [embedEpisode, setEmbedEpisode] = useState<{s: number, e: number} | null>(null);
   const [selectedServerIndex, setSelectedServerIndex] = useState(0);
   const [isVirtualFullscreen, setIsVirtualFullscreen] = useState(false);
+  const [animeVoice, setAnimeVoice] = useState<'sub' | 'dub'>('sub');
+  const [cinesrcAutoSkip, setCinesrcAutoSkip] = useState(true);
+  const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>({});
+  const [upNext, setUpNext] = useState<{ s: number; e: number; name: string; countdown: number } | null>(null);
+
+  const hasPlayerProgressRef = useRef(false);
+  const lastCwSaveRef = useRef(0);
+  const lastRemoteSaveRef = useRef(0);
+
+  const siteLogoUrl = useMemo(() => {
+    const base = process.env.NEXT_PUBLIC_SITE_URL || '';
+    if (base.startsWith('https://')) return `${base.replace(/\/$/, '')}/icon.png`;
+    return null;
+  }, []);
+
+  const openEpisode = useCallback((s: number, e: number, name: string, reloadIframe = true) => {
+    setUpNext(null);
+    setWatchEpisode({ s, e, name });
+    if (reloadIframe) {
+      hasPlayerProgressRef.current = false;
+      setEmbedEpisode({ s, e });
+    }
+  }, []);
+
+  const markEpisodeWatched = useCallback(
+    (s: number, e: number) => {
+      if (!tv?.id) return;
+      const key = `s${s}e${e}`;
+      setWatchedEpisodes((prev) => {
+        if (prev[key]) return prev;
+        const next = { ...prev, [key]: true };
+        try {
+          localStorage.setItem(`vouxa_watched_tv_${tv.id}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [tv?.id]
+  );
+
+  // Hydrate locally tracked watched episodes for this series.
+  useEffect(() => {
+    if (!tv?.id) return;
+    try {
+      const raw = localStorage.getItem(`vouxa_watched_tv_${tv.id}`);
+      if (raw) setWatchedEpisodes(JSON.parse(raw));
+    } catch {}
+  }, [tv?.id]);
+
+  const activeServer = initialServers[selectedServerIndex];
+  const playerEmbedUrl = useMemo(() => {
+    if (!activeServer || !tv || !embedEpisode) return '';
+    return buildServerEmbedUrl(activeServer, {
+      id: tv.id,
+      mediaType: 'tv',
+      season: embedEpisode.s,
+      episode: embedEpisode.e,
+      startSeconds,
+      animeMapping,
+      animeVoice,
+      cinesrcAutoSkip,
+      logoUrl: siteLogoUrl,
+      defaultQuality: preferences?.default_quality,
+      preferredLang: preferences?.language,
+      autoplayNext: preferences?.autoplay_next,
+    });
+  }, [activeServer, tv, embedEpisode, startSeconds, animeMapping, animeVoice, cinesrcAutoSkip, siteLogoUrl, preferences]);
+
+  const findNextEpisode = useCallback(
+    (curS: number, curE: number): { s: number; e: number; name: string } | null => {
+      if (curS === selectedSeason && episodes.length > 0) {
+        const nextInSeason = episodes.find((ep: any) => ep.episode_number === curE + 1);
+        if (nextInSeason) {
+          return { s: curS, e: nextInSeason.episode_number, name: nextInSeason.name || `Episode ${nextInSeason.episode_number}` };
+        }
+      }
+      const curSeasonMeta = seasons.find((sn: any) => sn.season_number === curS);
+      if (curSeasonMeta?.episode_count && curE < curSeasonMeta.episode_count) {
+        return { s: curS, e: curE + 1, name: `Episode ${curE + 1}` };
+      }
+      const sortedSeasons = [...seasons].sort((a: any, b: any) => a.season_number - b.season_number);
+      const nextSeason = sortedSeasons.find((sn: any) => sn.season_number > curS && (sn.episode_count ?? 1) > 0);
+      if (nextSeason) {
+        return { s: nextSeason.season_number, e: 1, name: `Season ${nextSeason.season_number} Episode 1` };
+      }
+      return null;
+    },
+    [episodes, selectedSeason, seasons]
+  );
+
+  const handlePlayerProgress = useCallback(
+    ({ currentTime, duration: playerDuration }: { currentTime: number; duration: number }) => {
+      if (!tv || !watchEpisode || currentTime <= 0) return;
+      hasPlayerProgressRef.current = true;
+      const now = Date.now();
+      const exactSec = Math.floor(currentTime);
+      const tmdbIdInt = parseInt(tv.id);
+
+      if (playerDuration > 0 && currentTime / playerDuration >= 0.85) {
+        markEpisodeWatched(watchEpisode.s, watchEpisode.e);
+      }
+
+      if (now - lastCwSaveRef.current >= 5000) {
+        lastCwSaveRef.current = now;
+        try {
+          const CW_KEY = 'vouxa_continue_watching';
+          const raw = localStorage.getItem(CW_KEY);
+          const list = Array.isArray(raw ? JSON.parse(raw) : null) ? JSON.parse(raw!) : [];
+          const filtered = list.filter((i: any) => !(i.tmdbId === tmdbIdInt && i.mediaType === 'tv'));
+          filtered.push({
+            tmdbId: tmdbIdInt,
+            mediaType: 'tv',
+            title: tv.name,
+            posterPath: tv.poster_path,
+            runtime: exactSec,
+            duration: tv.episode_run_time?.[0] || (playerDuration > 0 ? Math.round(playerDuration / 60) : 45),
+            season: watchEpisode.s,
+            episode: watchEpisode.e,
+            watchedAt: now,
+          });
+          localStorage.setItem(CW_KEY, JSON.stringify(filtered));
+        } catch {}
+      }
+
+      if (now - lastRemoteSaveRef.current >= 15000) {
+        lastRemoteSaveRef.current = now;
+        import('@/app/actions/user').then(({ saveExactTime }) => {
+          saveExactTime(tv.id, 'tv', exactSec);
+        });
+      }
+    },
+    [tv, watchEpisode, markEpisodeWatched]
+  );
+
+  const handlePlayerEnded = useCallback(() => {
+    if (!watchEpisode) return;
+    markEpisodeWatched(watchEpisode.s, watchEpisode.e);
+    if (preferences?.autoplay_next === false) return;
+    const nextEp = findNextEpisode(watchEpisode.s, watchEpisode.e);
+    if (nextEp) {
+      setUpNext({ ...nextEp, countdown: 5 });
+    }
+  }, [watchEpisode, markEpisodeWatched, findNextEpisode, preferences]);
+
+  const handlePlayerEpisodeChange = useCallback(
+    ({ season, episode, internalNavigation }: { season: number; episode: number; internalNavigation?: boolean }) => {
+      if (watchEpisode) markEpisodeWatched(watchEpisode.s, watchEpisode.e);
+      const matchingEp = season === selectedSeason ? episodes.find((ep: any) => ep.episode_number === episode) : null;
+      const label = matchingEp?.name || `Season ${season} Episode ${episode}`;
+      openEpisode(season, episode, label, !internalNavigation);
+    },
+    [watchEpisode, markEpisodeWatched, selectedSeason, episodes, openEpisode]
+  );
+
+  // Up Next auto-advance countdown timer.
+  useEffect(() => {
+    if (!upNext) return;
+    if (upNext.countdown <= 0) {
+      setStartSeconds(0);
+      openEpisode(upNext.s, upNext.e, upNext.name, true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setUpNext((prev) => (prev ? { ...prev, countdown: prev.countdown - 1 } : null));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [upNext, openEpisode]);
+
+  const {
+    shieldEnabled,
+    toggleShield,
+    iframeProps: playerIframeProps,
+    iframeKeySuffix,
+    capabilities,
+    canRemoteControl,
+    isPlaying,
+    isMuted: isPlayerMuted,
+    playbackRate,
+    togglePlayPause,
+    seekBy,
+    toggleMute: togglePlayerMute,
+    changeSpeed,
+    redirectNotice,
+    dismissRedirectNotice,
+  } = usePlayerShield({
+    active: !!watchEpisode,
+    embedUrl: playerEmbedUrl,
+    iframeRef: playerIframeRef,
+    onProgress: handlePlayerProgress,
+    onEnded: handlePlayerEnded,
+    onEpisodeChange: handlePlayerEpisodeChange,
+  });
+
+  const canShowAnimeSubDub = useMemo(
+    () =>
+      Boolean(
+        capabilities.supportsAnimeSubDub &&
+          embedEpisode &&
+          resolveAnimeEpisodeTarget(animeMapping, embedEpisode.s, embedEpisode.e)
+      ),
+    [capabilities.supportsAnimeSubDub, animeMapping, embedEpisode]
+  );
 
   const searchParams = useSearchParams();
 
@@ -47,11 +277,14 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
     if (searchParams && searchParams.get('play') === 'true') {
       const s = parseInt(searchParams.get('s') || '1');
       const e = parseInt(searchParams.get('e') || '1');
-      setWatchEpisode({ s, e, name: `Season ${s} Episode ${e}` });
+      openEpisode(s, e, `Season ${s} Episode ${e}`, true);
     }
-  }, [searchParams]);
+  }, [searchParams, openEpisode]);
 
   useEffect(() => {
+    if (initialStartSeconds > 0) {
+      setStartSeconds((prev) => Math.max(prev, initialStartSeconds));
+    }
     try {
       const CW_KEY = 'vouxa_continue_watching';
       const local = localStorage.getItem(CW_KEY);
@@ -60,13 +293,13 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
         const tmdbIdInt = parseInt(tv.id);
         const found = list.find((i: any) => i.tmdbId === tmdbIdInt && i.mediaType === 'tv');
         if (found && found.runtime > 0) {
-          setStartSeconds(found.runtime * 60);
+          setStartSeconds(Math.floor(Math.max(found.runtime, initialStartSeconds)));
         }
       }
     } catch (e) {
       console.error(e);
     }
-  }, [tv, idParam]);
+  }, [tv, idParam, initialStartSeconds]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -116,24 +349,50 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
     }
   };
 
-  // Watchlist & Auth State
+  // Watchlist, Favorite & Auth State
   const [inWatchlist, setInWatchlist] = useState(false);
+  const [isFavorite, setIsFavorite] = useState(false);
   const [watchlistLoading, setWatchlistLoading] = useState(true);
+  const [favoriteLoading, setFavoriteLoading] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const [showAuthMsg, setShowAuthMsg] = useState(false);
 
+  const tmdbId = Number(tv?.id) || parseInt(idParam, 10);
+
   useEffect(() => {
-    if (tv) {
-      checkWatchlist(tv.id, 'tv').then((res) => {
-        if (res.inWatchlist) setInWatchlist(true);
-        setWatchlistLoading(false);
-      });
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
+      setWatchlistLoading(false);
+      return;
     }
-  }, [tv]);
+    if (!currentUserId) {
+      setInWatchlist(false);
+      setIsFavorite(false);
+      setWatchlistLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setWatchlistLoading(true);
+    Promise.all([
+      checkWatchlist(tmdbId, 'tv'),
+      checkFavorite(tmdbId, 'tv'),
+    ])
+      .then(([wlRes, favRes]) => {
+        if (cancelled) return;
+        setInWatchlist(!!wlRes.inWatchlist);
+        if ('isFavorite' in favRes) setIsFavorite(!!favRes.isFavorite);
+      })
+      .finally(() => {
+        if (!cancelled) setWatchlistLoading(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [tmdbId, currentUserId]);
 
   const handlePlay = (epNum: number, epName: string, runtime: number) => {
     if (!currentUserId) { setShowAuthMsg(true); return; }
-    setWatchEpisode({ s: selectedSeason, e: epNum, name: epName });
+    openEpisode(selectedSeason, epNum, epName, true);
   };
 
   const [watchPartyLoading, setWatchPartyLoading] = useState(false);
@@ -141,13 +400,7 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
     if (!currentUserId) { setAuthOpen(true); return; }
     if (!tv) return;
     setWatchPartyLoading(true);
-    let tpl = initialServers[0]?.url_template || '';
-    if (tpl.includes('cinesrc')) {
-      tpl = tpl.replace('cinesrc.com', 'cinesrc.st').replace('/{s}/{e}', '?s={s}&e={e}').replace('?tmdb={id}&season={s}&episode={e}', '/{id}?s={s}&e={e}');
-    }
-    const serverUrl = initialServers.length > 0 
-      ? (tpl ? tpl.replace('{tmdb_id}', tv.id).replace('{id}', tv.id).replace('{season}', '1').replace('{episode}', '1').replace('{s}', '1').replace('{e}', '1') : initialServers[0].embed_url)
-      : `https://vidsrc.to/embed/tv/${tv.id}/1/1`;
+    const serverUrl = buildCineSrcWatchPartyUrl('tv', tv.id, initialServers);
     const res = await createWatchParty(tv.id, 'tv', tv.name, tv.poster_path || '', serverUrl);
     setWatchPartyLoading(false);
     if (res && 'roomCode' in res && res.roomCode) {
@@ -159,44 +412,70 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
 
   const handleWatchlistToggle = async () => {
     if (watchlistLoading || !tv) return;
-    setWatchlistLoading(true);
-    
-    if (inWatchlist) {
-      const res = await removeFromWatchlist(tv.id, 'tv');
-      if (res.success) setInWatchlist(false);
-      else if (res.error === 'You must be logged in.') setAuthOpen(true);
-    } else {
-      const res = await addToWatchlist(tv.id, 'tv');
-      if (res.success) setInWatchlist(true);
-      else if (res.error === 'You must be logged in to add to your watchlist.') setAuthOpen(true);
+    if (!currentUserId) { setAuthOpen(true); return; }
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
+      showToast('Unable to identify show ID.', 'error');
+      return;
     }
-    setWatchlistLoading(false);
+    setWatchlistLoading(true);
+    try {
+      if (inWatchlist) {
+        const res = await removeFromWatchlist(tmdbId, 'tv');
+        if (res.success) {
+          setInWatchlist(false);
+          showToast('Removed from My List', 'success');
+        } else if (res.error?.toLowerCase().includes('logged in')) {
+          setAuthOpen(true);
+        } else if (res.error) {
+          showToast(res.error, 'error');
+        }
+      } else {
+        const res = await addToWatchlist(tmdbId, 'tv');
+        if (res.success) {
+          setInWatchlist(true);
+          showToast('Added to My List', 'success');
+        } else if (res.error?.toLowerCase().includes('logged in')) {
+          setAuthOpen(true);
+        } else if (res.error) {
+          showToast(res.error, 'error');
+        }
+      }
+    } catch {
+      showToast('Failed to update My List.', 'error');
+    } finally {
+      setWatchlistLoading(false);
+    }
   };
 
-  // Send postMessage to YouTube IFrame API
-  const sendYtCmd = useCallback((cmd: string) => {
-    iframeRef.current?.contentWindow?.postMessage(
-      JSON.stringify({ event: 'command', func: cmd, args: [] }), '*'
-    );
-  }, []);
+  const handleFavoriteToggle = async () => {
+    if (!tv || favoriteLoading) return;
+    if (!currentUserId) { setAuthOpen(true); return; }
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
+      showToast('Unable to identify show ID.', 'error');
+      return;
+    }
+    setFavoriteLoading(true);
+    try {
+      const res = await toggleFavorite(tmdbId, 'tv', tv.name, tv.poster_path || '');
+      if ('error' in res && res.error) {
+        if (res.error.toLowerCase().includes('logged in')) setAuthOpen(true);
+        else showToast(res.error, 'error');
+      } else if ('action' in res) {
+        const added = res.action === 'added';
+        setIsFavorite(added);
+        showToast(added ? 'Added to Favorites' : 'Removed from Favorites', 'success');
+      }
+    } catch {
+      showToast('Failed to update Favorites.', 'error');
+    } finally {
+      setFavoriteLoading(false);
+    }
+  };
 
-  const toggleMute = useCallback(() => {
-    sendYtCmd(muted ? 'unMute' : 'mute');
-    setMuted(m => !m);
-  }, [muted, sendYtCmd]);
-
-  const handleIframeLoad = useCallback(() => {
-    setTimeout(() => {
-      if (muted) sendYtCmd('mute');
-      setShowTrailer(true);
-    }, 1500);
-  }, [muted, sendYtCmd]);
-
-  // When episode player opens, pause background trailer
+  // When episode player opens, lock body scroll and track playback progress
   useEffect(() => {
     let interval: NodeJS.Timeout;
     if (watchEpisode && tv) {
-      sendYtCmd('pauseVideo');
       document.body.style.overflow = 'hidden';
 
       const tmdbIdInt = parseInt(tv.id);
@@ -237,24 +516,26 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
       import('@/app/actions/user').then(({ logHistory }) => {
         logHistory(tv.id, 'tv', 0, tv.name, tv.poster_path, tv.episode_run_time?.[0] || 45);
       });
-      // Periodically update watch time (5 second intervals)
+      // Fallback timer only when the active server has not emitted live postMessage time updates yet.
       interval = setInterval(() => {
+        if (hasPlayerProgressRef.current) return;
         saveToLocal(5);
         import('@/app/actions/user').then(({ saveExactTime }) => {
           saveExactTime(tv.id, 'tv', currentSeconds);
         });
       }, 5000);
     } else {
-      sendYtCmd('playVideo');
       document.body.style.overflow = 'auto';
     }
     return () => { 
       document.body.style.overflow = 'auto'; 
       if (interval) clearInterval(interval);
     };
-  }, [watchEpisode, sendYtCmd, tv]);
+  }, [watchEpisode, tv]);
 
   useEffect(() => {
+    if (initialTv) return;
+
     async function fetchTvDetails() {
       try {
         const KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
@@ -272,14 +553,9 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
 
         setTv(data);
         
-        // Find best trailer
-        const allVideos = (data.videos?.results || []).filter((v: any) => v.site === 'YouTube');
-        const pick = allVideos.find((v: any) => v.type === 'Trailer' && v.official) ||
-                     allVideos.find((v: any) => v.type === 'Trailer') ||
-                     allVideos[0];
-        if (pick) setTrailerKey(pick.key);
+        const key = pickTvTrailer(data.videos);
+        if (key) setTrailerKey(key);
 
-        // Filter valid seasons (ignore specials season 0 if desired, but we'll include it or just default to 1)
         const validSeasons = (data.seasons || []).filter((s: any) => s.season_number > 0);
         setSeasons(validSeasons);
         
@@ -293,11 +569,15 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
       }
     }
     fetchTvDetails();
-  }, [idParam]);
+  }, [idParam, initialTv]);
 
   // Fetch episodes when selectedSeason changes
   useEffect(() => {
     if (!tv || !selectedSeason) return;
+    if (usedInitialEpisodesRef.current && selectedSeason === 1) {
+      usedInitialEpisodesRef.current = false;
+      return;
+    }
     
     async function fetchEpisodes() {
       setEpisodesLoading(true);
@@ -316,7 +596,7 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
   }, [tv, selectedSeason]);
 
   if (loading) {
-    return <div style={{ background: '#080808', minHeight: '100vh' }} />;
+    return <VouxaLoader fullScreen={true} />;
   }
   if (error || !tv) {
     return <div style={{ background: '#080808', minHeight: '100vh', color: '#ECE8DD', padding: '100px' }}>Error: {error}</div>;
@@ -377,9 +657,22 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
           {!isVirtualFullscreen && <PlayerToolbar
             title={tv.name} episode={`S${watchEpisode.s} · E${watchEpisode.e} — ${watchEpisode.name}`}
             servers={initialServers} selectedServer={selectedServerIndex}
-            onServerChange={setSelectedServerIndex} onClose={() => setWatchEpisode(null)}
+            onServerChange={setSelectedServerIndex} onClose={() => { setUpNext(null); setWatchEpisode(null); setEmbedEpisode(null); }}
             onFullscreen={enterFullscreen} warningText={warningText}
+            shieldEnabled={shieldEnabled} onToggleShield={toggleShield}
+            capabilities={capabilities}
+            canRemoteControl={canRemoteControl} isPlaying={isPlaying} isMuted={isPlayerMuted} playbackRate={playbackRate}
+            onTogglePlayPause={togglePlayPause} onSeekBy={seekBy} onToggleMute={togglePlayerMute} onChangeSpeed={changeSpeed}
+            showAnimeSubDub={canShowAnimeSubDub}
+            animeVoice={animeVoice}
+            onChangeAnimeVoice={setAnimeVoice}
+            showAutoSkip={capabilities.supportsAutoSkip}
+            autoSkip={cinesrcAutoSkip}
+            onToggleAutoSkip={() => setCinesrcAutoSkip((prev) => !prev)}
           />}
+          {!isVirtualFullscreen && (
+            <PlayerShieldNotice message={redirectNotice} onEnableShield={toggleShield} onDismiss={dismissRedirectNotice} />
+          )}
           <div style={{ flex: 1, minHeight: 0, backgroundColor: '#000', width: '100%', position: 'relative' }}>
             {/* Virtual Fullscreen Exit Button */}
             {isVirtualFullscreen && <ExitPlayerFullscreen onExit={exitFullscreen} />}
@@ -389,48 +682,78 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
               <div style={{ width: '40px', height: '40px', borderRadius: '50%', border: '2px solid rgba(123,16,22,0.2)', borderTop: '2px solid #7B1016', animation: 'spin 1s linear infinite' }} />
             </div>
             <iframe
+              ref={playerIframeRef}
               data-vouxa-player="true"
-              key={`${selectedServerIndex}-${watchEpisode.s}-${watchEpisode.e}`}
+              key={`${selectedServerIndex}-${embedEpisode?.s ?? watchEpisode.s}-${embedEpisode?.e ?? watchEpisode.e}-${animeVoice}-${cinesrcAutoSkip}-${iframeKeySuffix}`}
               title={`Watch ${tv.name}`}
-              src={(() => {
-                const server = initialServers[selectedServerIndex];
-                if (!server) return '';
-                let template = server.url_template.replace('cinesrc.com', 'cinesrc.st');
-                
-                if (template.includes('cinesrc')) {
-                  // Normalize legacy cinesrc templates to the correct format
-                  template = template.replace('/{s}/{e}', '?s={s}&e={e}').replace('?tmdb={id}&season={s}&episode={e}', '/{id}?s={s}&e={e}');
-                }
-
-                if (server.media_type === 'general') {
-                  template = template.replace('/movie/', '/tv/').replace('type=movie', 'type=tv').replace('movie?tmdb=', 'tv?tmdb=');
-                  if (!template.includes('{s}') && !template.includes('{e}') && !template.includes('{season}') && !template.includes('{episode}')) {
-                    if (template.includes('cinesrc')) {
-                      template += template.includes('?') ? '&s={s}&e={e}' : '?s={s}&e={e}';
-                    } else if (template.includes('?')) {
-                      template += '&season={s}&episode={e}';
-                    } else {
-                      template += '/{s}/{e}';
-                    }
-                  }
-                }
-                const finalUrl = template
-                  .replace('{tmdb_id}', tv.id)
-                  .replace('{id}', tv.id)
-                  .replace('{season}', watchEpisode?.s?.toString() || '1')
-                  .replace('{episode}', watchEpisode?.e?.toString() || '1')
-                  .replace('{s}', watchEpisode?.s?.toString() || '1')
-                  .replace('{e}', watchEpisode?.e?.toString() || '1');
-                return startSeconds > 0 
-                  ? `${finalUrl}${finalUrl.includes('?') ? '&' : '?'}t=${startSeconds}&start=${startSeconds}` 
-                  : finalUrl;
-              })()}
+              src={playerEmbedUrl}
               width="100%" height="100%"
               frameBorder="0"
               allowFullScreen={true}
-              allow="autoplay; fullscreen"
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              {...playerIframeProps}
               style={{ border: 'none', position: 'relative', zIndex: 1 }}
             />
+            {upNext && (
+              <div
+                style={{
+                  position: 'absolute',
+                  right: '24px',
+                  bottom: '28px',
+                  zIndex: 5,
+                  background: 'rgba(18, 18, 20, 0.94)',
+                  backdropFilter: 'blur(12px)',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  borderRadius: '12px',
+                  padding: '14px 16px',
+                  maxWidth: '320px',
+                  boxShadow: '0 14px 40px rgba(0,0,0,0.65)',
+                  color: '#F2F2F0',
+                }}
+              >
+                <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#aaa6a2', marginBottom: '4px' }}>
+                  Up Next in {upNext.countdown}s
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '10px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  S{upNext.s} · E{upNext.e} — {upNext.name}
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    onClick={() => {
+                      setStartSeconds(0);
+                      openEpisode(upNext.s, upNext.e, upNext.name, true);
+                    }}
+                    style={{
+                      background: '#7B1016',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '7px 12px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Play Next
+                  </button>
+                  <button
+                    onClick={() => setUpNext(null)}
+                    style={{
+                      background: 'rgba(255,255,255,0.08)',
+                      color: '#c5c1bd',
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      borderRadius: '8px',
+                      padding: '7px 12px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -439,16 +762,19 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
       <div style={{ position: 'relative', width: '100%', height: '100vh', overflow: 'hidden', backgroundColor: '#080808' }}>
         
         {/* YouTube Trailer Background */}
-        {trailerKey && (
+        {trailerKey && trailerEmbedUrl && (
           <div style={{
             position: 'absolute', top: 0, left: 0, width: '100%', height: '100%',
             overflow: 'hidden', zIndex: 0,
-            opacity: showTrailer ? 1 : 0, transition: 'opacity 1s ease-in-out'
+            opacity: showTrailer ? 1 : 0, transition: 'opacity 1s ease-in-out',
+            pointerEvents: 'none',
           }}>
             <iframe
               ref={iframeRef}
               onLoad={handleIframeLoad}
-              src={`https://www.youtube.com/embed/${trailerKey}?autoplay=1&mute=1&controls=0&loop=1&playlist=${trailerKey}&playsinline=1&enablejsapi=1&origin=${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}`}
+              src={trailerEmbedUrl}
+              tabIndex={-1}
+              aria-hidden="true"
               style={{
                 position: 'absolute', top: '50%', left: '50%',
                 width: 'max(100vw, 177.8vh)', height: 'max(100vh, 56.25vw)',
@@ -613,6 +939,44 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
             <span className={actionStyles.mobileName}>My List</span>
 </button>
 
+            {/* Favorite Heart Button */}
+            <button className={actionStyles.secondary} onClick={handleFavoriteToggle} style={{
+              width: '42px', height: '42px', borderRadius: '50%', flexShrink: 0,
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              background: isFavorite ? 'rgba(255,107,107,0.15)' : 'rgba(255,255,255,0.06)',
+              border: isFavorite ? '1px solid rgba(255,107,107,0.5)' : '1px solid rgba(255,255,255,0.15)',
+              cursor: favoriteLoading ? 'wait' : 'pointer',
+              color: isFavorite ? '#ff6b6b' : '#7E7E7E',
+              backdropFilter: 'blur(16px)', transition: 'all 0.25s',
+              opacity: favoriteLoading ? 0.7 : 1,
+            }}
+              onMouseEnter={e => { if (!isFavorite && !favoriteLoading) { e.currentTarget.style.background = 'rgba(255,107,107,0.1)'; e.currentTarget.style.borderColor = 'rgba(255,107,107,0.3)'; e.currentTarget.style.color = '#ff6b6b'; } }}
+              onMouseLeave={e => { if (!isFavorite && !favoriteLoading) { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.15)'; e.currentTarget.style.color = '#7E7E7E'; } }}
+              title={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill={isFavorite ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+              </svg>
+            <span className={actionStyles.mobileName}>Favorite</span>
+</button>
+
+            {/* Download Button */}
+            <span className={actionStyles.slot}><button className={actionStyles.icon} aria-label="Download" onClick={() => setDownloadOpen(true)} style={{
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0,
+              background: 'rgba(15,15,15,0.85)', border: '1px solid rgba(255,255,255,0.14)',
+              color: '#B9B9B9', fontWeight: 500, fontSize: '13px',
+              cursor: 'pointer',
+              backdropFilter: 'blur(8px)', whiteSpace: 'nowrap',
+            }}
+              onMouseEnter={e => { e.currentTarget.style.color='#F2F2F0'; e.currentTarget.style.borderColor='rgba(255,255,255,0.25)'; }}
+              onMouseLeave={e => { e.currentTarget.style.color='#B9B9B9'; e.currentTarget.style.borderColor='rgba(255,255,255,0.14)'; }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span className={actionStyles.name} aria-hidden="true">Download</span>
+            </button></span>
+
             {/* Episode Tag */}
             <div style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', height: '42px', padding: '0 20px', borderRadius: '999px', fontSize: '13px', fontWeight: 600, color: '#ECE8DD', backdropFilter: 'blur(8px)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
               {tv.number_of_episodes} Episodes
@@ -732,7 +1096,14 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
                   </div>
                   
                   <div style={{ flex: 1 }}>
-                    <h3 style={{ margin: '0 0 6px 0', fontSize: '15px', fontWeight: 600, color: '#F2F2F0' }}>{ep.name}</h3>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 6px 0' }}>
+                      <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#F2F2F0' }}>{ep.name}</h3>
+                      {watchedEpisodes[`s${selectedSeason}e${ep.episode_number}`] && (
+                        <span style={{ fontSize: '10px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: 'rgba(34,197,94,0.14)', border: '1px solid rgba(34,197,94,0.35)', color: '#86efac', flexShrink: 0 }}>
+                          Watched
+                        </span>
+                      )}
+                    </div>
                     <div style={{ fontSize: '12px', color: '#7E7E7E', marginBottom: '8px' }}>{ep.runtime ? `${ep.runtime} min` : 'TBA'}</div>
                     <p style={{ margin: 0, fontSize: '12px', color: '#999', lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                       {ep.overview || 'No description available.'}
@@ -803,6 +1174,26 @@ export function TvDetailClient({ idParam, currentUserId, initialServers = [], wa
 
       </div>
       {/* Modals */}
+      <DownloadModal
+        open={downloadOpen}
+        onClose={() => setDownloadOpen(false)}
+        tmdbId={tv.id}
+        mediaType="tv"
+        title={tv.name}
+        servers={initialServers}
+        seasons={seasons}
+        initialSeason={watchEpisode?.s ?? selectedSeason}
+        initialEpisode={watchEpisode?.e ?? 1}
+        defaultQuality={preferences?.default_quality}
+        onPlayOnServer={(srvIdx, sNum = 1, eNum = 1) => {
+          if (!currentUserId) {
+            setShowAuthMsg(true);
+            return;
+          }
+          setSelectedServerIndex(srvIdx);
+          openEpisode(sNum, eNum, `Season ${sNum} Episode ${eNum}`, true);
+        }}
+      />
       <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
 
       {showAuthMsg && (

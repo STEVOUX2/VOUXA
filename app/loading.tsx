@@ -1,9 +1,5 @@
-import LoadingSpinner from '@/components/shared/LoadingSpinner';
+import { VouxaLoader } from '@/components/ui/VouxaLoader';
 
 export default function RootLoading() {
-  return (
-    <div className="w-full min-h-[80vh] flex items-center justify-center bg-background">
-      <LoadingSpinner size="lg" showText={true} />
-    </div>
-  );
+  return <VouxaLoader fullScreen={true} />;
 }

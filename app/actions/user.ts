@@ -3,6 +3,14 @@
 import { createClient } from '@/utils/supabase/server';
 import { getCurrentUser } from '@/lib/auth/session';
 import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
+import { resolveWatchPartyUrl } from '@/lib/utils/cinesrc';
+import {
+  DEFAULT_USER_PREFERENCES,
+  PREFS_COOKIE_NAME,
+  normalizePreferences,
+  parsePreferencesCookie,
+} from '@/lib/preferences';
 
 
 export async function addToWatchlist(tmdbId: number | string, mediaType: 'movie' | 'tv' | 'anime') {
@@ -11,19 +19,26 @@ export async function addToWatchlist(tmdbId: number | string, mediaType: 'movie'
 
   if (!user) return { error: 'You must be logged in to add to your watchlist.' };
 
+  const normalizedId = String(tmdbId ?? '').trim();
+  if (!normalizedId) return { error: 'Invalid media ID.' };
+
   const { error } = await supabase
     .from('user_watchlist')
-    .insert({ user_id: user.id, tmdb_id: tmdbId.toString(), media_type: mediaType })
-    .select()
-    .single();
+    .insert({ user_id: user.id, tmdb_id: normalizedId, media_type: mediaType })
+    .select('id')
+    .maybeSingle();
 
   if (error) {
+    if (error.code === '23505') {
+      revalidatePath('/watchlist');
+      return { success: true };
+    }
     console.error("Watchlist insert error:", error);
-    if (error.code === '23505') return { error: 'Item is already in your watchlist.' };
     return { error: `Failed to add to watchlist: ${error.message}` };
   }
 
   revalidatePath('/watchlist');
+  revalidatePath('/profile');
   return { success: true };
 }
 
@@ -33,10 +48,13 @@ export async function removeFromWatchlist(tmdbId: number | string, mediaType: 'm
 
   if (!user) return { error: 'You must be logged in.' };
 
+  const normalizedId = String(tmdbId ?? '').trim();
+  if (!normalizedId) return { error: 'Invalid media ID.' };
+
   const { error } = await supabase
     .from('user_watchlist')
     .delete()
-    .match({ user_id: user.id, tmdb_id: tmdbId.toString(), media_type: mediaType });
+    .match({ user_id: user.id, tmdb_id: normalizedId, media_type: mediaType });
 
   if (error) {
     console.error("Watchlist remove error:", error);
@@ -44,6 +62,7 @@ export async function removeFromWatchlist(tmdbId: number | string, mediaType: 'm
   }
 
   revalidatePath('/watchlist');
+  revalidatePath('/profile');
   return { success: true };
 }
 
@@ -53,11 +72,14 @@ export async function checkWatchlist(tmdbId: number | string, mediaType: 'movie'
 
   if (!user) return { inWatchlist: false };
 
-  const { data, error } = await supabase
+  const normalizedId = String(tmdbId ?? '').trim();
+  if (!normalizedId) return { inWatchlist: false };
+
+  const { data } = await supabase
     .from('user_watchlist')
     .select('id')
-    .match({ user_id: user.id, tmdb_id: tmdbId.toString(), media_type: mediaType })
-    .single();
+    .match({ user_id: user.id, tmdb_id: normalizedId, media_type: mediaType })
+    .maybeSingle();
 
   return { inWatchlist: !!data };
 }
@@ -66,8 +88,8 @@ export async function logHistory(
   tmdbId: number | string,
   mediaType: 'movie' | 'tv' | 'anime',
   runtime: number = 0,
-  title?: string,
-  posterPath?: string,
+  _title?: string,
+  _posterPath?: string,
   duration: number = 0
 ) {
   const supabase = await createClient();
@@ -76,44 +98,41 @@ export async function logHistory(
   if (!user) return { success: false };
 
   const now = new Date().toISOString();
+  const safeRuntimeMin = Math.max(0, Math.round(runtime || 0));
+  const safeDurationMin = Math.max(0, Math.round(duration || 0));
 
   // Try to find existing row
   const { data: existing } = await supabase
     .from('user_history')
-    .select('id, runtime, duration')
+    .select('id, runtime, duration, last_position')
     .eq('user_id', user.id)
     .eq('tmdb_id', tmdbId.toString())
     .eq('media_type', mediaType)
-    .single();
+    .maybeSingle();
 
   if (existing) {
-    // Update timestamps and optionally add runtime
-    const updateData: any = {
+    const updateData: Record<string, any> = {
       last_watched_at: now,
-      watched_at: now,
     };
-    if (title) updateData.title = title;
-    if (posterPath) updateData.poster_path = posterPath;
-    if (runtime > 0) updateData.runtime = (existing.runtime || 0) + runtime;
-    if (duration > 0 && (!existing.duration || existing.duration === 0)) updateData.duration = duration;
+    if (safeRuntimeMin > 0) updateData.runtime = (existing.runtime || 0) + safeRuntimeMin;
+    if (safeDurationMin > 0 && (!existing.duration || existing.duration === 0)) {
+      updateData.duration = safeDurationMin;
+    }
 
     await supabase
       .from('user_history')
       .update(updateData)
       .eq('id', existing.id);
   } else {
-    // Insert new row
-    const insertData: any = {
+    const insertData = {
       user_id: user.id,
       tmdb_id: tmdbId.toString(),
       media_type: mediaType,
-      runtime: runtime,
-      duration: duration,
+      runtime: safeRuntimeMin,
+      last_position: 0,
+      duration: safeDurationMin,
       last_watched_at: now,
-      watched_at: now,
     };
-    if (title) insertData.title = title;
-    if (posterPath) insertData.poster_path = posterPath;
 
     const { error } = await supabase
       .from('user_history')
@@ -135,6 +154,7 @@ export async function saveProgress(tmdbId: number | string, mediaType: 'movie' |
   if (!user) return { success: false };
 
   const now = new Date().toISOString();
+  const addMins = Math.max(0, Math.round(watchTimeMinutes || 0));
 
   const { data: history } = await supabase
     .from('user_history')
@@ -142,17 +162,27 @@ export async function saveProgress(tmdbId: number | string, mediaType: 'movie' |
     .eq('user_id', user.id)
     .eq('tmdb_id', tmdbId.toString())
     .eq('media_type', mediaType)
-    .single();
+    .maybeSingle();
 
   if (history) {
     await supabase
       .from('user_history')
       .update({
-        runtime: (history.runtime || 0) + watchTimeMinutes,
-        watched_at: now,
+        runtime: (history.runtime || 0) + addMins,
         last_watched_at: now,
       })
       .eq('id', history.id);
+  } else {
+    await supabase
+      .from('user_history')
+      .insert({
+        user_id: user.id,
+        tmdb_id: tmdbId.toString(),
+        media_type: mediaType,
+        runtime: addMins,
+        last_position: addMins * 60,
+        last_watched_at: now,
+      });
   }
 
   revalidatePath('/history');
@@ -167,23 +197,23 @@ export async function saveExactTime(tmdbId: number | string, mediaType: 'movie' 
   if (!user) return { success: false };
 
   const now = new Date().toISOString();
+  const safeSeconds = Math.max(0, Math.floor(exactTimeSeconds || 0));
+  const watchedMinutes = safeSeconds > 0 ? Math.max(1, Math.round(safeSeconds / 60)) : 0;
 
-  // Make sure to not overwrite with a smaller value if not needed, but since it's exact time, we DO want to overwrite 
-  // (in case they rewind). So we just update the runtime directly.
   const { data: history } = await supabase
     .from('user_history')
     .select('id, runtime')
     .eq('user_id', user.id)
     .eq('tmdb_id', tmdbId.toString())
     .eq('media_type', mediaType)
-    .single();
+    .maybeSingle();
 
   if (history) {
     await supabase
       .from('user_history')
       .update({
-        runtime: exactTimeSeconds,
-        watched_at: now,
+        last_position: safeSeconds,
+        runtime: Math.max(history.runtime || 0, watchedMinutes),
         last_watched_at: now,
       })
       .eq('id', history.id);
@@ -194,8 +224,8 @@ export async function saveExactTime(tmdbId: number | string, mediaType: 'movie' 
         user_id: user.id,
         tmdb_id: tmdbId.toString(),
         media_type: mediaType,
-        runtime: exactTimeSeconds,
-        watched_at: now,
+        last_position: safeSeconds,
+        runtime: watchedMinutes,
         last_watched_at: now,
       });
   }
@@ -242,29 +272,34 @@ export async function updateProfile(formData: FormData) {
 
   if (!user) return { error: 'Not logged in' };
 
-  const displayName = formData.get('displayName') as string;
-  const usernameInput = formData.get('username') as string;
+  const displayName = (formData.get('displayName') as string | null)?.trim() ?? '';
+  const usernameInput = (formData.get('username') as string | null)?.trim() ?? '';
+  const hasBio = formData.has('bio');
+  const bioInput = hasBio ? ((formData.get('bio') as string | null)?.trim() ?? '').slice(0, 300) : undefined;
   const avatarFile = formData.get('avatar') as File | null;
 
-  let avatarUrl = undefined;
+  let avatarUrl: string | undefined;
 
-  // If a new avatar was uploaded
   if (avatarFile && avatarFile.size > 0) {
-    const fileExt = avatarFile.name.split('.').pop();
-    const fileName = `${user.id}-${Math.random()}.${fileExt}`;
-    
-    // Upload to Supabase Storage bucket 'avatars'
-    const { data: uploadData, error: uploadError } = await supabase
+    if (avatarFile.size > 5 * 1024 * 1024) {
+      return { error: 'Avatar image must be under 5MB.' };
+    }
+    const fileExt = (avatarFile.name.split('.').pop() || 'png').replace(/[^a-zA-Z0-9]/g, '') || 'png';
+    const fileName = `${user.id}-${Date.now()}.${fileExt}`;
+
+    const { error: uploadError } = await supabase
       .storage
       .from('avatars')
-      .upload(fileName, avatarFile, { upsert: true });
+      .upload(fileName, avatarFile, {
+        upsert: true,
+        contentType: avatarFile.type || 'image/png',
+      });
 
     if (uploadError) {
       console.error('Avatar upload error:', uploadError);
-      return { error: 'Failed to upload avatar.' };
+      return { error: `Failed to upload avatar: ${uploadError.message}` };
     }
 
-    // Get the public URL for the uploaded avatar
     const { data: { publicUrl } } = supabase
       .storage
       .from('avatars')
@@ -273,117 +308,115 @@ export async function updateProfile(formData: FormData) {
     avatarUrl = publicUrl;
   }
 
-  // Update profile
-  const updateData: any = {};
-  if (displayName) updateData.display_name = displayName;
+  const updateData: Record<string, any> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (formData.has('displayName')) updateData.display_name = displayName || null;
   if (avatarUrl) updateData.avatar_url = avatarUrl;
+  if (hasBio) updateData.bio = bioInput || null;
+
+  let finalUsername: string | null = null;
 
   if (usernameInput) {
-    const cleanUsername = usernameInput.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (cleanUsername) {
-      // Check if username is already taken by someone else
-      const { data: existing } = await supabase
-        .from('profiles')
-        .select('id')
-        .eq('username', cleanUsername)
-        .neq('id', user.id)
-        .single();
-
-      if (existing) {
-        return { error: 'Username is already taken by another user.' };
-      }
-      updateData.username = cleanUsername;
+    const cleanUsername = usernameInput.toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (cleanUsername.length < 3) {
+      return { error: 'Username must be at least 3 characters (letters, numbers, underscores).' };
     }
+    const { data: existing } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('username', cleanUsername)
+      .neq('id', user.id)
+      .maybeSingle();
+
+    if (existing) {
+      return { error: 'Username is already taken by another user.' };
+    }
+    updateData.username = cleanUsername;
+    finalUsername = cleanUsername;
   } else if (displayName) {
-    // Fallback: auto-generate username from display name if it's currently null/missing
     const { data: currentProfile } = await supabase
       .from('profiles')
       .select('username')
       .eq('id', user.id)
-      .single();
+      .maybeSingle();
 
     if (currentProfile && !currentProfile.username) {
-      const cleanUsername = displayName.toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (cleanUsername) {
-        updateData.username = cleanUsername;
+      const cleanUsername = displayName.toLowerCase().replace(/[^a-z0-9_]/g, '');
+      if (cleanUsername.length >= 3) {
+        const { data: taken } = await supabase
+          .from('profiles')
+          .select('id')
+          .eq('username', cleanUsername)
+          .neq('id', user.id)
+          .maybeSingle();
+        if (!taken) {
+          updateData.username = cleanUsername;
+          finalUsername = cleanUsername;
+        }
       }
+    } else if (currentProfile?.username) {
+      finalUsername = currentProfile.username;
     }
   }
 
-  if (Object.keys(updateData).length > 0) {
-    const { error: profileError } = await supabase
-      .from('profiles')
-      .update(updateData)
-      .eq('id', user.id);
+  const { data: updatedProfile, error: profileError } = await supabase
+    .from('profiles')
+    .update(updateData)
+    .eq('id', user.id)
+    .select('display_name, username, avatar_url, bio')
+    .maybeSingle();
 
-    if (profileError) {
-      console.error('Profile update error:', profileError);
-      return { error: 'Failed to update profile.' };
-    }
+  if (profileError) {
+    console.error('Profile update error:', profileError);
+    return { error: `Failed to update profile: ${profileError.message}` };
   }
 
   revalidatePath('/profile');
-  return { success: true };
+  revalidatePath('/', 'layout');
+  if (finalUsername || updatedProfile?.username) {
+    revalidatePath(`/u/${finalUsername || updatedProfile?.username}`);
+  }
+  return { success: true, profile: updatedProfile };
 }
 
 export async function getPreferences() {
-  const supabase = await createClient();
-  const user = await getCurrentUser();
-
-  if (!user) return { error: 'Not logged in' };
-
-  let { data, error } = await supabase
-    .from('user_preferences')
-    .select('*')
-    .eq('user_id', user.id)
-    .single();
-
-  if (error && error.code === 'PGRST116') {
-    // If no preferences exist, insert default
-    const { data: newData, error: insertError } = await supabase
-      .from('user_preferences')
-      .insert({ user_id: user.id })
-      .select()
-      .single();
-    
-    if (insertError) return { error: insertError.message };
-    data = newData;
-  } else if (error) {
-    return { error: error.message };
+  try {
+    const cookieStore = await cookies();
+    const raw = cookieStore.get(PREFS_COOKIE_NAME)?.value;
+    return { preferences: parsePreferencesCookie(raw) };
+  } catch {
+    return { preferences: { ...DEFAULT_USER_PREFERENCES } };
   }
-
-  return { preferences: data };
 }
 
 export async function updatePreferences(formData: FormData) {
-  const supabase = await createClient();
   const user = await getCurrentUser();
-
   if (!user) return { error: 'Not logged in' };
 
-  const language = formData.get('language') as string;
-  const defaultQuality = formData.get('defaultQuality') as string;
-  const autoplayNext = formData.get('autoplayNext') === 'true';
-  const emailNotifications = formData.get('emailNotifications') === 'true';
+  const nextPrefs = normalizePreferences({
+    language: formData.get('language'),
+    default_quality: formData.get('defaultQuality'),
+    autoplay_next: formData.get('autoplayNext') === 'true',
+    email_notifications: formData.get('emailNotifications') === 'true',
+  });
 
-  const { error } = await supabase
-    .from('user_preferences')
-    .update({ 
-      language, 
-      default_quality: defaultQuality,
-      autoplay_next: autoplayNext,
-      email_notifications: emailNotifications,
-      updated_at: new Date().toISOString()
-    })
-    .eq('user_id', user.id);
-
-  if (error) {
-    console.error('Preferences update error:', error);
-    return { error: 'Failed to update preferences.' };
+  try {
+    const cookieStore = await cookies();
+    cookieStore.set(PREFS_COOKIE_NAME, JSON.stringify(nextPrefs), {
+      path: '/',
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: 'lax',
+      httpOnly: false,
+    });
+  } catch (err: any) {
+    console.error('Preferences save error:', err);
+    return { error: 'Failed to save preferences.' };
   }
 
   revalidatePath('/profile');
-  return { success: true };
+  revalidatePath('/', 'layout');
+  return { success: true, preferences: nextPrefs };
 }
 
 export async function toggleFavorite(itemId: number, mediaType: string, title: string, posterPath: string) {
@@ -392,20 +425,48 @@ export async function toggleFavorite(itemId: number, mediaType: string, title: s
 
   if (!user) return { error: 'You must be logged in.' };
 
-  const { data: existing } = await supabase
+  const numericId = Number(itemId);
+  if (!Number.isInteger(numericId) || numericId <= 0) {
+    return { error: 'Invalid media ID for favorites.' };
+  }
+
+  const { data: existing, error: fetchError } = await supabase
     .from('user_favorites')
     .select('id')
     .eq('user_id', user.id)
-    .eq('item_id', itemId)
+    .eq('item_id', numericId)
     .eq('media_type', mediaType)
-    .single();
+    .maybeSingle();
+
+  if (fetchError) {
+    console.error('Favorite lookup error:', fetchError);
+    return { error: `Failed to check favorites: ${fetchError.message}` };
+  }
 
   if (existing) {
-    await supabase.from('user_favorites').delete().eq('id', existing.id);
-    return { action: 'removed' };
+    const { error: deleteError } = await supabase.from('user_favorites').delete().eq('id', existing.id);
+    if (deleteError) {
+      console.error('Favorite delete error:', deleteError);
+      return { error: `Failed to remove favorite: ${deleteError.message}` };
+    }
+    revalidatePath('/favorites');
+    revalidatePath('/profile');
+    return { action: 'removed' as const };
   } else {
-    await supabase.from('user_favorites').insert({ user_id: user.id, item_id: itemId, media_type: mediaType, title, poster_path: posterPath });
-    return { action: 'added' };
+    const { error: insertError } = await supabase
+      .from('user_favorites')
+      .insert({ user_id: user.id, item_id: numericId, media_type: mediaType, title, poster_path: posterPath });
+    if (insertError) {
+      if (insertError.code === '23505') {
+        revalidatePath('/favorites');
+        return { action: 'added' as const };
+      }
+      console.error('Favorite insert error:', insertError);
+      return { error: `Failed to add favorite: ${insertError.message}` };
+    }
+    revalidatePath('/favorites');
+    revalidatePath('/profile');
+    return { action: 'added' as const };
   }
 }
 
@@ -415,13 +476,16 @@ export async function checkFavorite(itemId: number, mediaType: string) {
 
   if (!user) return { isFavorite: false };
 
+  const numericId = Number(itemId);
+  if (!Number.isInteger(numericId) || numericId <= 0) return { isFavorite: false };
+
   const { data } = await supabase
     .from('user_favorites')
     .select('id')
     .eq('user_id', user.id)
-    .eq('item_id', itemId)
+    .eq('item_id', numericId)
     .eq('media_type', mediaType)
-    .single();
+    .maybeSingle();
 
   return { isFavorite: !!data };
 }
@@ -511,7 +575,7 @@ export async function voteReview(reviewId: string, vote: 'agree' | 'disagree') {
     .select('id, vote')
     .eq('review_id', reviewId)
     .eq('user_id', user.id)
-    .single();
+    .maybeSingle();
 
   if (existing) {
     if (existing.vote === vote) {
@@ -564,32 +628,36 @@ export async function addToPlaylist(playlistId: string, itemId: number, mediaTyp
 
   if (!user) return { error: 'Not logged in' };
 
+  const numericId = Number(itemId);
+  if (!Number.isInteger(numericId) || numericId <= 0) return { error: 'Invalid media ID.' };
+
   const { error } = await supabase.from('playlist_items').insert({
-    playlist_id: playlistId, item_id: itemId, media_type: mediaType, title, poster_path: posterPath
+    playlist_id: playlistId, item_id: numericId, media_type: mediaType, title, poster_path: posterPath
   });
 
   if (error && error.code === '23505') return { error: 'Already in playlist' };
   if (error) return { error: error.message };
+  revalidatePath('/playlists');
   return { success: true };
 }
 
 export async function getPlaylist(playlistId: string) {
   const supabase = await createClient();
-  const { data: playlist } = await supabase.from('playlists').select('*, profiles(display_name, username, avatar_url)').eq('id', playlistId).single();
+  const { data: playlist } = await supabase.from('playlists').select('*, profiles(display_name, username, avatar_url)').eq('id', playlistId).maybeSingle();
   const { data: items } = await supabase.from('playlist_items').select('*').eq('playlist_id', playlistId).order('position');
   return { playlist, items: items || [] };
 }
 
 export async function getPublicProfile(username: string) {
   const supabase = await createClient();
-  const { data: profile } = await supabase.from('profiles').select('*').eq('username', username).single();
+  const { data: profile } = await supabase.from('profiles').select('*').eq('username', username).maybeSingle();
   if (!profile) return { error: 'User not found' };
 
   const [{ data: reviews }, { data: favorites }, { data: playlists }, { data: pointsRow }] = await Promise.all([
     supabase.from('reviews').select('*, profiles(display_name, avatar_url)').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(6),
     supabase.from('user_favorites').select('*').eq('user_id', profile.id).limit(12),
     supabase.from('playlists').select('*, playlist_items(count)').eq('user_id', profile.id).eq('is_public', true),
-    supabase.from('user_points').select('total_points').eq('user_id', profile.id).single()
+    supabase.from('user_points').select('total_points').eq('user_id', profile.id).maybeSingle()
   ]);
 
   return {
@@ -605,7 +673,7 @@ export async function getPublicProfile(username: string) {
 export async function awardPoints(userId: string, points: number, reason: string) {
   const supabase = await createClient();
   // Upsert points total
-  const { data: existing } = await supabase.from('user_points').select('total_points').eq('user_id', userId).single();
+  const { data: existing } = await supabase.from('user_points').select('total_points').eq('user_id', userId).maybeSingle();
   const newTotal = (existing?.total_points || 0) + points;
   await supabase.from('user_points').upsert({ user_id: userId, total_points: newTotal, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
   // Log the event
@@ -618,7 +686,7 @@ export async function getUserPoints() {
   const user = await getCurrentUser();
 
   if (!user) return { total: 0 };
-  const { data } = await supabase.from('user_points').select('total_points').eq('user_id', user.id).single();
+  const { data } = await supabase.from('user_points').select('total_points').eq('user_id', user.id).maybeSingle();
   return { total: data?.total_points || 0 };
 }
 
@@ -697,11 +765,11 @@ export async function unlockAchievement(achievementId: string) {
   if (!user) return { error: 'Not logged in' };
   
   // Check not already earned
-  const { data: existing } = await supabase.from('user_achievements').select('id').eq('user_id', user.id).eq('achievement_id', achievementId).single();
+  const { data: existing } = await supabase.from('user_achievements').select('id').eq('user_id', user.id).eq('achievement_id', achievementId).maybeSingle();
   if (existing) return { alreadyEarned: true };
   
   // Get achievement details for points
-  const { data: achievement } = await supabase.from('achievements').select('*').eq('id', achievementId).single();
+  const { data: achievement } = await supabase.from('achievements').select('*').eq('id', achievementId).maybeSingle();
   if (!achievement) return { error: 'Achievement not found' };
   
   await supabase.from('user_achievements').insert({ user_id: user.id, achievement_id: achievementId });
@@ -746,22 +814,24 @@ export async function createWatchParty(
   const twelveHoursAgo = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString();
   supabase.from('watch_parties').delete().lt('created_at', twelveHoursAgo).then(() => {});
 
-  const { data: profile } = await supabase.from('profiles').select('display_name, username').eq('id', user.id).single();
+  const { data: profile } = await supabase.from('profiles').select('display_name, username').eq('id', user.id).maybeSingle();
   const displayName = profile?.display_name || profile?.username || user.email?.split('@')[0] || 'Host';
 
   let roomCode = generateRoomCode();
   // Ensure unique
   let attempts = 0;
   while (attempts < 5) {
-    const { data: existing } = await supabase.from('watch_parties').select('id').eq('room_code', roomCode).single();
+    const { data: existing } = await supabase.from('watch_parties').select('id').eq('room_code', roomCode).maybeSingle();
     if (!existing) break;
     roomCode = generateRoomCode();
     attempts++;
   }
 
+  const enforcedServerUrl = resolveWatchPartyUrl(mediaType, movieId, [], serverUrl);
+
   const { data: party, error } = await supabase
     .from('watch_parties')
-    .insert({ host_id: user.id, room_code: roomCode, movie_id: movieId, media_type: mediaType, movie_title: movieTitle, movie_poster: moviePoster, server_url: serverUrl })
+    .insert({ host_id: user.id, room_code: roomCode, movie_id: movieId, media_type: mediaType, movie_title: movieTitle, movie_poster: moviePoster, server_url: enforcedServerUrl })
     .select().single();
 
   if (error) return { error: error.message };
@@ -781,10 +851,10 @@ export async function joinWatchParty(roomCode: string) {
 
   if (!user) return { error: 'You must be logged in.' };
 
-  const { data: party } = await supabase.from('watch_parties').select('*').eq('room_code', roomCode.toUpperCase()).single();
+  const { data: party } = await supabase.from('watch_parties').select('*').eq('room_code', roomCode.toUpperCase()).maybeSingle();
   if (!party) return { error: 'Room not found.' };
 
-  const { data: profile } = await supabase.from('profiles').select('display_name, username, avatar_url').eq('id', user.id).single();
+  const { data: profile } = await supabase.from('profiles').select('display_name, username, avatar_url').eq('id', user.id).maybeSingle();
   const displayName = profile?.display_name || profile?.username || user.email?.split('@')[0] || 'Viewer';
 
   // Upsert member
@@ -798,7 +868,7 @@ export async function joinWatchParty(roomCode: string) {
 
 export async function getWatchParty(roomCode: string) {
   const supabase = await createClient();
-  const { data: party } = await supabase.from('watch_parties').select('*').eq('room_code', roomCode.toUpperCase()).single();
+  const { data: party } = await supabase.from('watch_parties').select('*').eq('room_code', roomCode.toUpperCase()).maybeSingle();
   if (!party) return { error: 'Room not found' };
 
   const [{ data: messages }, { data: members }] = await Promise.all([
@@ -816,7 +886,7 @@ export async function sendPartyMessage(partyId: string, content: string, message
 
   if (!user) return { error: 'Not logged in' };
 
-  const { data: profile } = await supabase.from('profiles').select('display_name, username').eq('id', user.id).single();
+  const { data: profile } = await supabase.from('profiles').select('display_name, username').eq('id', user.id).maybeSingle();
   const displayName = profile?.display_name || profile?.username || user.email?.split('@')[0] || 'User';
 
   const { error } = await supabase.from('party_messages').insert({ party_id: partyId, user_id: user.id, display_name: displayName, content, message_type: messageType });
@@ -890,7 +960,7 @@ export async function deletePlaylist(playlistId: string) {
 export async function searchMedia(query: string) {
   const KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY || '52194d6e9a65d064cfb3cc6c57f92026';
   try {
-    const res = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=${KEY}&query=${encodeURIComponent(query)}&language=en-US`);
+    const res = await fetch(`https://api.tmdb.org/3/search/multi?api_key=${KEY}&query=${encodeURIComponent(query)}&language=en-US`, { signal: AbortSignal.timeout(4500) });
     if (res.ok) {
       const data = await res.json();
       return { results: data.results || [] };

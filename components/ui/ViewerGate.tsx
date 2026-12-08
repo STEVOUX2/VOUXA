@@ -21,6 +21,7 @@ import styles from './ViewerGate.module.css';
 import type { Viewer } from '@/lib/viewers';
 
 import { loadViewers, saveViewers } from '@/app/actions/viewers';
+import { VouxaLoader } from './VouxaLoader';
 
 const palettes = ['#7B1016', '#5E0C12', '#49413E', '#685A50', '#343439'];
 
@@ -178,7 +179,14 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
 
   const [loaded, setLoaded] = useState(false);
 
-  const [active, setActive] = useState<string | null>(null);
+  const [active, setActive] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return sessionStorage.getItem(`${key}:active`);
+    } catch {
+      return null;
+    }
+  });
 
   // Wait for the saved session selection before deciding to show the picker.
 
@@ -324,9 +332,7 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
 
   return <ViewerContext.Provider value={{ viewer, open: () => { setDeparting(null); setOrigin(null); setManage(false); setEditing(null); setOpen(true); } }}>
 
-    {!loaded && !open && <p role="status" aria-live="polite">Loading your profile…</p>}
-
-    {loaded && <motion.div
+    <motion.div
 
       hidden={open}
 
@@ -342,7 +348,7 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
 
       onAnimationComplete={() => { if (departing) { setDeparting(null); setOrigin(null); } }}
 
-    >{children}</motion.div>}
+    >{children}</motion.div>
 
     {departing && viewer && <div className={styles.revealOverlay} role="status" aria-label={`Opening ${viewer.name}'s home screen`}>
 
@@ -378,7 +384,7 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
 
           <p className={styles.subtitle}>{editing ? 'Give your profile a personal touch.' : manage ? 'Select a profile to make changes.' : 'Choose a profile and settle into something good.'}</p>
 
-          {!loaded ? <><p role="status">{warning ? 'Your profiles are unavailable.' : 'Preparing your screening…'}</p>{warning && <><button className={styles.manage} onClick={() => { setWarning(''); setRetry(n => n + 1); }}>Try again</button><Link href="/auth/signin">Back to sign in</Link></>}</> : editing ? <form className={styles.editor} onSubmit={e => { e.preventDefault(); if (!editing.name.trim()) return; persist(profiles.some(p => p.id === editing.id) ? profiles.map(p => p.id === editing.id ? { ...editing, name: editing.name.trim() } : p) : [...profiles, { ...editing, name: editing.name.trim() }]); }}>
+          {!loaded ? <>{warning ? <><p role="status">Your profiles are unavailable.</p><button className={styles.manage} onClick={() => { setWarning(''); setRetry(n => n + 1); }}>Try again</button><Link href="/auth/signin">Back to sign in</Link></> : <VouxaLoader fullScreen={false} label="Preparing profiles" />}</> : editing ? <form className={styles.editor} onSubmit={e => { e.preventDefault(); if (!editing.name.trim()) return; persist(profiles.some(p => p.id === editing.id) ? profiles.map(p => p.id === editing.id ? { ...editing, name: editing.name.trim() } : p) : [...profiles, { ...editing, name: editing.name.trim() }]); }}>
 
             <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
 

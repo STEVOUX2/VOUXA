@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Smile, Ghost, Heart, Zap, Rocket, Lightbulb, Search, SlidersHorizontal } from 'lucide-react';
 import { MovieCard } from '@/components/ui/MovieCard';
+import { fastClientDiscover, fastClientSearch, searchCachedCatalog } from '@/lib/tmdb/clientSearch';
 
 const GENRES = [
   { id: 28, name: 'Action' }, { id: 35, name: 'Comedy' }, { id: 18, name: 'Drama' },
@@ -44,31 +45,58 @@ function SearchResults() {
   const [minRating, setMinRating] = useState('');
   const [activeMode, setActiveMode] = useState<'search' | 'discover'>('search');
 
-  const discover = async () => {
+  const discover = async (overrideGenre?: number | null) => {
     setLoading(true);
-    let url = `/api/tmdb-discover?`;
-    if (selectedGenre) url += `genre=${selectedGenre}&`;
-    if (selectedLanguage) url += `language=${selectedLanguage}&`;
-    if (yearFrom) url += `yearFrom=${yearFrom}&`;
-    if (yearTo) url += `yearTo=${yearTo}&`;
-    if (minRating) url += `minRating=${minRating}&`;
-    const res = await fetch(url);
-    const data = await res.json();
-    setResults((data.results || []).map((m: any) => ({ ...m, media_type: 'movie' })));
-    setLoading(false);
+    try {
+      const genreVal = overrideGenre !== undefined ? overrideGenre : selectedGenre;
+      const items = await fastClientDiscover({
+        genre: genreVal,
+        language: selectedLanguage,
+        yearFrom,
+        yearTo,
+        minRating,
+      });
+      setResults(items);
+    } catch {
+      setResults([]);
+    } finally {
+      setLoading(false);
+    }
   };
+
+  useEffect(() => {
+    if (query) {
+      setActiveMode('search');
+      setShowFilters(false);
+    }
+  }, [query]);
 
   useEffect(() => {
     if (!query && activeMode === 'search') { setResults([]); return; }
     if (activeMode === 'search' && query) {
+      const controller = new AbortController();
+      const instant = searchCachedCatalog(query);
+      if (instant.length > 0) setResults(instant);
+
       const fetchResults = async () => {
-        setLoading(true);
-        const res = await fetch(`/api/tmdb-search?query=${encodeURIComponent(query)}&page=1`);
-        const data = await res.json();
-        setResults((data.results || []).filter((i: any) => i.media_type === 'movie' || i.media_type === 'tv'));
-        setLoading(false);
+        setLoading(instant.length === 0);
+        try {
+          const [p1, p2] = await Promise.all([
+            fastClientSearch(query, 1, controller.signal),
+            fastClientSearch(query, 2, controller.signal).catch(() => []),
+          ]);
+          const merged = [...p1, ...p2];
+          const unique = Array.from(new Map(merged.map((m: any) => [`${m.media_type}-${m.id}`, m])).values());
+          setResults(unique);
+        } catch (err: any) {
+          if (err?.name === 'AbortError' || controller.signal.aborted) return;
+          if (instant.length === 0) setResults([]);
+        } finally {
+          if (!controller.signal.aborted) setLoading(false);
+        }
       };
       fetchResults();
+      return () => controller.abort();
     }
   }, [query, activeMode]);
 
@@ -159,7 +187,7 @@ function SearchResults() {
           <p style={{ ...labelStyle }} className="mood-label">Pick a Mood</p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }} className="mood-buttons">
             {MOODS.map(mood => (
-              <button key={mood.label} onClick={() => { setSelectedGenre(mood.genreId); setActiveMode('discover'); discover(); }}
+              <button key={mood.label} onClick={() => { setSelectedGenre(mood.genreId); setActiveMode('discover'); discover(mood.genreId); }}
                 style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 20px', borderRadius: '30px', border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.03)', color: '#ECE8DD', fontSize: '14px', fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s', fontFamily: 'Inter, sans-serif', backdropFilter: 'blur(10px)' }}
                 onMouseEnter={e => { e.currentTarget.style.background = 'rgba(123,16,22,0.2)'; e.currentTarget.style.borderColor = 'rgba(123,16,22,0.4)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
                 onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)'; e.currentTarget.style.transform = 'none'; }}
@@ -202,7 +230,10 @@ function SearchResults() {
                 <input type="number" placeholder="e.g. 7" value={minRating} onChange={e => setMinRating(e.target.value)} style={{ ...inputStyle }} min="1" max="10" step="0.5" />
               </div>
             </div>
-            <button onClick={discover} style={{ marginTop: '20px', background: '#7B1016', border: 'none', color: '#fff', padding: '12px 32px', borderRadius: '10px', fontWeight: 700, fontSize: '15px', cursor: 'pointer', transition: 'all 0.2s', fontFamily: 'Inter, sans-serif' }}>Find Movies</button>
+            <div style={{ display: 'flex', gap: '12px', marginTop: '20px', flexWrap: 'wrap' }}>
+              <button onClick={() => discover()} style={{ background: '#7B1016', border: 'none', color: '#fff', padding: '12px 32px', borderRadius: '10px', fontWeight: 700, fontSize: '15px', cursor: 'pointer', transition: 'all 0.2s', fontFamily: 'Inter, sans-serif' }}>Find Movies</button>
+              <button onClick={() => { setSelectedGenre(null); setSelectedLanguage(''); setYearFrom(''); setYearTo(''); setMinRating(''); discover(null); }} style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: '#d4d0cc', padding: '12px 20px', borderRadius: '10px', fontWeight: 600, fontSize: '14px', cursor: 'pointer' }}>Clear</button>
+            </div>
           </div>
         )}
 

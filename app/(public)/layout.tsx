@@ -4,16 +4,24 @@ import { Footer } from '@/components/ui/Footer';
 import { createClient } from '@/lib/supabase/server';
 import { auth } from '@/auth';
 import { AlertTriangleIcon } from 'lucide-react';
+import { unstable_cache } from 'next/cache';
+
+const getPublicSettings = unstable_cache(
+  async () => {
+    const supabase = await createClient();
+    const { data } = await supabase.from('vouxa_settings').select('*').eq('id', 1).maybeSingle();
+    return data;
+  },
+  ['vouxa-public-settings'],
+  { revalidate: 15 }
+);
 
 export default async function PublicLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-
-  // Fetch global settings
-  const { data: settings } = await supabase.from('vouxa_settings').select('*').eq('id', 1).single();
+  const settings = await getPublicSettings();
 
   let isMaintenance = settings?.maintenance_mode === true;
 

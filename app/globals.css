@@ -124,8 +124,18 @@ body::after {
 ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.15); }
 
 /* =============================================
-   LOADING SHIMMER
+   LOADING SPINNER & FADE ANIMATIONS
    ============================================= */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes vouxa-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes vouxa-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
 @keyframes shimmer {
   0%   { background-position: -400px 0; }
   100% { background-position: 400px 0; }
@@ -140,11 +150,14 @@ body::after {
    FADE ANIMATIONS
    ============================================= */
 @keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(16px); }
+  from { opacity: 0; transform: translateY(12px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 .animate-fade-in-up {
-  animation: fadeInUp 0.7s cubic-bezier(.22,1,.36,1) forwards;
+  animation: fadeInUp 0.45s cubic-bezier(.22,1,.36,1) forwards;
+}
+.animate-fade-in {
+  animation: vouxa-fade-in 0.28s ease-out forwards;
 }
 
 /* =============================================

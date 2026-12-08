@@ -1,13 +1,20 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import actionStyles from '@/components/ui/MediaActions.module.css';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { addToWatchlist, removeFromWatchlist, checkWatchlist, logHistory, toggleFavorite, checkFavorite, createWatchParty } from '@/app/actions/user';
-import { PlayerToolbar, ExitPlayerFullscreen } from '@/components/ui/PlayerToolbar';
+import { buildCineSrcWatchPartyUrl } from '@/lib/utils/cinesrc';
+import { buildServerEmbedUrl } from '@/lib/utils/embedUrl';
+import { usePlayerShield } from '@/lib/hooks/usePlayerShield';
+import { useHeroTrailer } from '@/lib/hooks/useHeroTrailer';
+import { PlayerShieldNotice } from '@/components/ui/PlayerShieldNotice';
+import { PlayerToolbar, ExitPlayerFullscreen, type ExternalSubtitleOption } from '@/components/ui/PlayerToolbar';
+import { VouxaLoader } from '@/components/ui/VouxaLoader';
 import { AuthModal } from '@/components/ui/AuthModal';
+import { DownloadModal } from '@/components/ui/DownloadModal';
 import dynamic from 'next/dynamic';
 
 const ReviewSection = dynamic(
@@ -17,28 +24,74 @@ const ReviewSection = dynamic(
 
 import { Sparkles, CheckCircle, AlertCircle } from 'lucide-react';
 
-export function MovieDetailClient({ initialMovie, initialSubtitles, initialServers = [], warningText, idParam, initialReviews = [], currentUserId }: { initialMovie: any, initialSubtitles: any[], initialServers?: any[], warningText?: string, idParam: string, initialReviews?: any[], currentUserId?: string }) {
+function pickMovieTrailer(videosData: any): string | null {
+  const allVideos = (videosData?.results || []).filter((v: any) => v.site === 'YouTube');
+  const pick =
+    allVideos.find((v: any) => v.type === 'Trailer' && v.official) ||
+    allVideos.find((v: any) => v.type === 'Trailer') ||
+    allVideos.find((v: any) => v.type === 'Teaser' && v.official) ||
+    allVideos[0];
+  return pick?.key || null;
+}
+
+function mergeMovieWithTmdb(initialMovie: any, detail: any) {
+  if (!detail) return initialMovie;
+  if (!initialMovie) {
+    return {
+      id: detail.id.toString(),
+      tmdb_id: detail.id,
+      title: detail.title,
+      overview: detail.overview,
+      tagline: detail.tagline,
+      poster_path: detail.poster_path,
+      backdrop_path: detail.backdrop_path,
+      release_date: detail.release_date,
+      runtime: detail.runtime,
+      vote_average: detail.vote_average,
+      genres: detail.genres?.map((g: any) => g.name) || [],
+      cast: detail.credits?.cast?.slice(0, 15) || [],
+    };
+  }
+  return {
+    ...initialMovie,
+    genres: detail.genres?.map((g: any) => g.name) || initialMovie.genres || [],
+    cast: detail.credits?.cast?.slice(0, 15) || initialMovie.cast || [],
+    runtime: detail.runtime || initialMovie.runtime,
+    tagline: detail.tagline || initialMovie.tagline,
+  };
+}
+
+export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubtitles, initialServers = [], warningText, idParam, initialReviews = [], currentUserId, preferences, initialStartSeconds = 0 }: { initialMovie: any, initialTmdbDetail?: any, initialSubtitles: any[], initialServers?: any[], warningText?: string, idParam: string, initialReviews?: any[], currentUserId?: string, preferences?: any, initialStartSeconds?: number }) {
   const router = useRouter();
-  const [movie, setMovie] = useState(initialMovie);
-  const [loading, setLoading] = useState(!initialMovie);
+  const [movie, setMovie] = useState(() => mergeMovieWithTmdb(initialMovie, initialTmdbDetail));
+  const [loading, setLoading] = useState(!initialMovie && !initialTmdbDetail);
   const [error, setError] = useState<string | null>(null);
-  const [trailerKey, setTrailerKey] = useState<string | null>(null);
-  const [similar, setSimilar] = useState<any[]>([]);
-  const [muted, setMuted] = useState(true);
+  const [trailerKey, setTrailerKey] = useState<string | null>(() => pickMovieTrailer(initialTmdbDetail?.videos));
+  const [similar, setSimilar] = useState<any[]>(() => (initialTmdbDetail?.similar?.results || []).slice(0, 15));
   const [watchMovie, setWatchMovie] = useState(false);
   const [selectedServerIndex, setSelectedServerIndex] = useState(0);
   const [isVirtualFullscreen, setIsVirtualFullscreen] = useState(false);
-  const [iframeLoaded, setIframeLoaded] = useState(false);
-  const [showTrailer, setShowTrailer] = useState(false);
   const [inWatchlist, setInWatchlist] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
   const [watchlistLoading, setWatchlistLoading] = useState(true);
+  const [favoriteLoading, setFavoriteLoading] = useState(false);
   const [watchPartyLoading, setWatchPartyLoading] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const [showAuthMsg, setShowAuthMsg] = useState(false);
   const [showNotification, setShowNotification] = useState<{message: string, type: 'success' | 'error'} | null>(null);
-  const [recommendations, setRecommendations] = useState<any[]>([]);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [recommendations, setRecommendations] = useState<any[]>(() =>
+    (initialTmdbDetail?.recommendations?.results || []).slice(0, 20).map((m: any) => ({ ...m, media_type: 'movie' }))
+  );
+  const {
+    iframeRef,
+    embedUrl: trailerEmbedUrl,
+    muted,
+    showTrailer,
+    handleIframeLoad,
+    toggleMute,
+  } = useHeroTrailer(trailerKey, watchMovie);
+  const playerIframeRef = useRef<HTMLIFrameElement>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
@@ -47,7 +100,104 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
   };
 
   const searchParams = useSearchParams();
-  const [startSeconds, setStartSeconds] = useState(0);
+  const [startSeconds, setStartSeconds] = useState(initialStartSeconds);
+  const [selectedExternalSubIndex, setSelectedExternalSubIndex] = useState(-1);
+  const hasPlayerProgressRef = useRef(false);
+  const lastCwSaveRef = useRef(0);
+  const lastRemoteSaveRef = useRef(0);
+
+  const externalSubOptions: ExternalSubtitleOption[] = useMemo(
+    () =>
+      (initialSubtitles || [])
+        .map((s: any) => ({ ...s, resolvedUrl: s?.file_url || s?.url }))
+        .filter((s: any) => typeof s?.resolvedUrl === 'string' && s.resolvedUrl.startsWith('http'))
+        .map((s: any) => ({ id: s.id, label: s.language || 'Subtitle', url: s.resolvedUrl })),
+    [initialSubtitles]
+  );
+
+  const selectedExternalSub =
+    selectedExternalSubIndex >= 0 ? externalSubOptions[selectedExternalSubIndex] ?? null : null;
+
+  const siteLogoUrl = useMemo(() => {
+    const base = process.env.NEXT_PUBLIC_SITE_URL || '';
+    if (base.startsWith('https://')) return `${base.replace(/\/$/, '')}/icon.png`;
+    return null;
+  }, []);
+
+  const playerEmbedUrl = useMemo(() => {
+    const server = initialServers[selectedServerIndex];
+    if (!server || !movie) return '';
+    return buildServerEmbedUrl(server, {
+      id: movie.tmdb_id || movie.id,
+      mediaType: 'movie',
+      startSeconds,
+      externalSub: selectedExternalSub,
+      logoUrl: siteLogoUrl,
+      defaultQuality: preferences?.default_quality,
+      preferredLang: preferences?.language,
+    });
+  }, [initialServers, selectedServerIndex, movie, startSeconds, selectedExternalSub, siteLogoUrl, preferences]);
+
+  const handlePlayerProgress = useCallback(
+    ({ currentTime, duration: playerDuration }: { currentTime: number; duration: number }) => {
+      if (!movie || currentTime <= 0) return;
+      hasPlayerProgressRef.current = true;
+      const now = Date.now();
+      const exactSec = Math.floor(currentTime);
+      const tmdbIdInt = parseInt(movie?.tmdb_id || idParam);
+
+      if (now - lastCwSaveRef.current >= 5000) {
+        lastCwSaveRef.current = now;
+        try {
+          const CW_KEY = 'vouxa_continue_watching';
+          const raw = localStorage.getItem(CW_KEY);
+          const list = Array.isArray(raw ? JSON.parse(raw) : null) ? JSON.parse(raw!) : [];
+          const filtered = list.filter((i: any) => !(i.tmdbId === tmdbIdInt && i.mediaType === 'movie'));
+          filtered.push({
+            tmdbId: tmdbIdInt,
+            mediaType: 'movie',
+            title: movie.title,
+            posterPath: movie.poster_path,
+            runtime: exactSec,
+            duration: movie.runtime || (playerDuration > 0 ? Math.round(playerDuration / 60) : 0),
+            watchedAt: now,
+          });
+          localStorage.setItem(CW_KEY, JSON.stringify(filtered));
+        } catch {}
+      }
+
+      if (now - lastRemoteSaveRef.current >= 15000) {
+        lastRemoteSaveRef.current = now;
+        import('@/app/actions/user').then(({ saveExactTime }) => {
+          saveExactTime(movie.tmdb_id || movie.id, 'movie', exactSec);
+        });
+      }
+    },
+    [movie, idParam]
+  );
+
+  const {
+    shieldEnabled,
+    toggleShield,
+    iframeProps: playerIframeProps,
+    iframeKeySuffix,
+    capabilities,
+    canRemoteControl,
+    isPlaying,
+    isMuted: isPlayerMuted,
+    playbackRate,
+    togglePlayPause,
+    seekBy,
+    toggleMute: togglePlayerMute,
+    changeSpeed,
+    redirectNotice,
+    dismissRedirectNotice,
+  } = usePlayerShield({
+    active: watchMovie,
+    embedUrl: playerEmbedUrl,
+    iframeRef: playerIframeRef,
+    onProgress: handlePlayerProgress,
+  });
 
   useEffect(() => {
     if (searchParams && searchParams.get('play') === 'true') {
@@ -56,6 +206,9 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
   }, [searchParams]);
 
   useEffect(() => {
+    if (initialStartSeconds > 0) {
+      setStartSeconds((prev) => Math.max(prev, initialStartSeconds));
+    }
     try {
       const CW_KEY = 'vouxa_continue_watching';
       const local = localStorage.getItem(CW_KEY);
@@ -64,13 +217,13 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
         const tmdbIdInt = parseInt(movie?.tmdb_id || idParam);
         const found = list.find((i: any) => i.tmdbId === tmdbIdInt && i.mediaType === 'movie');
         if (found && found.runtime > 0) {
-          setStartSeconds(found.runtime * 60);
+          setStartSeconds(Math.floor(Math.max(found.runtime, initialStartSeconds)));
         }
       }
     } catch (e) {
       console.error(e);
     }
-  }, [movie, idParam]);
+  }, [movie, idParam, initialStartSeconds]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -124,36 +277,76 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
     setWatchMovie(true);
   };
 
+  const tmdbId = Number(movie?.tmdb_id) || Number(movie?.id) || parseInt(idParam, 10);
+
   const handleWatchlistToggle = async () => {
-    if (watchlistLoading) return;
-    setWatchlistLoading(true);
-    
-    if (inWatchlist) {
-      const res = await removeFromWatchlist(movie.id, 'movie');
-      if (res.success) setInWatchlist(false);
-      else if (res.error === 'You must be logged in.') setAuthOpen(true);
-    } else {
-      const res = await addToWatchlist(movie.id, 'movie');
-      if (res.success) setInWatchlist(true);
-      else if (res.error === 'You must be logged in to add to your watchlist.') setAuthOpen(true);
+    if (watchlistLoading || !movie) return;
+    if (!currentUserId) { setAuthOpen(true); return; }
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
+      showToast('Unable to identify movie ID.', 'error');
+      return;
     }
-    setWatchlistLoading(false);
+    setWatchlistLoading(true);
+    try {
+      if (inWatchlist) {
+        const res = await removeFromWatchlist(tmdbId, 'movie');
+        if (res.success) {
+          setInWatchlist(false);
+          showToast('Removed from My List', 'success');
+        } else if (res.error?.toLowerCase().includes('logged in')) {
+          setAuthOpen(true);
+        } else if (res.error) {
+          showToast(res.error, 'error');
+        }
+      } else {
+        const res = await addToWatchlist(tmdbId, 'movie');
+        if (res.success) {
+          setInWatchlist(true);
+          showToast('Added to My List', 'success');
+        } else if (res.error?.toLowerCase().includes('logged in')) {
+          setAuthOpen(true);
+        } else if (res.error) {
+          showToast(res.error, 'error');
+        }
+      }
+    } catch {
+      showToast('Failed to update My List.', 'error');
+    } finally {
+      setWatchlistLoading(false);
+    }
   };
 
   const handleFavoriteToggle = async () => {
-    if (!movie) return;
-    const res = await toggleFavorite(movie.id, 'movie', movie.title, movie.poster_path || '');
-    if ('error' in res && res.error === 'You must be logged in.') { setAuthOpen(true); return; }
-    if ('action' in res) setIsFavorite(res.action === 'added');
+    if (!movie || favoriteLoading) return;
+    if (!currentUserId) { setAuthOpen(true); return; }
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
+      showToast('Unable to identify movie ID.', 'error');
+      return;
+    }
+    setFavoriteLoading(true);
+    try {
+      const res = await toggleFavorite(tmdbId, 'movie', movie.title, movie.poster_path || '');
+      if ('error' in res && res.error) {
+        if (res.error.toLowerCase().includes('logged in')) setAuthOpen(true);
+        else showToast(res.error, 'error');
+      } else if ('action' in res) {
+        const added = res.action === 'added';
+        setIsFavorite(added);
+        showToast(added ? 'Added to Favorites' : 'Removed from Favorites', 'success');
+      }
+    } catch {
+      showToast('Failed to update Favorites.', 'error');
+    } finally {
+      setFavoriteLoading(false);
+    }
   };
 
   const handleWatchParty = async () => {
     if (!movie || !currentUserId) { setAuthOpen(true); return; }
     setWatchPartyLoading(true);
-    const serverUrl = initialServers?.[0]
-      ? initialServers[0].url_template?.replace('{id}', movie.id).replace('{tmdb_id}', movie.id) || initialServers[0].embed_url || ''
-      : `https://vidsrc.to/embed/movie/${movie.id}`;
-    const res = await createWatchParty(movie.id, 'movie', movie.title, movie.poster_path || '', serverUrl);
+    const tmdbId = Number(movie.tmdb_id) || Number(movie.id) || parseInt(idParam);
+    const serverUrl = buildCineSrcWatchPartyUrl('movie', tmdbId, initialServers);
+    const res = await createWatchParty(tmdbId, 'movie', movie.title, movie.poster_path || '', serverUrl);
     setWatchPartyLoading(false);
     if ('roomCode' in res && res.roomCode) {
       window.open(`/watch-party/${res.roomCode}`, '_blank');
@@ -162,24 +355,12 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
     }
   };
 
-  const sendYtCmd = useCallback((cmd: string) => {
-    iframeRef.current?.contentWindow?.postMessage(
-      JSON.stringify({ event: 'command', func: cmd, args: [] }), '*'
-    );
-  }, []);
-
-  const toggleMute = useCallback(() => {
-    sendYtCmd(muted ? 'unMute' : 'mute');
-    setMuted(m => !m);
-  }, [muted, sendYtCmd]);
-
   useEffect(() => {
     let interval: NodeJS.Timeout;
     const CW_KEY = 'vouxa_continue_watching';
     const tmdbIdInt = parseInt(movie?.tmdb_id || idParam);
 
     if (watchMovie && movie) {
-      sendYtCmd('pauseVideo');
       document.body.style.overflow = 'hidden';
 
       let currentSeconds = 0;
@@ -218,96 +399,75 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
       import('@/app/actions/user').then(({ logHistory }) => {
         logHistory(movie.tmdb_id || movie.id, 'movie', 0, movie.title, movie.poster_path, movie.runtime || 0);
       });
-      // Periodically update watch time (5 second intervals)
+      // Fallback timer only when the active server has not emitted live postMessage time updates yet.
       interval = setInterval(() => {
+        if (hasPlayerProgressRef.current) return;
         saveToLocal(5);
         import('@/app/actions/user').then(({ saveExactTime }) => {
           saveExactTime(movie.tmdb_id || movie.id, 'movie', currentSeconds);
         });
       }, 5000);
     } else {
-      sendYtCmd('playVideo');
       document.body.style.overflow = 'auto';
     }
     return () => { 
       document.body.style.overflow = 'auto'; 
       if (interval) clearInterval(interval);
     };
-  }, [watchMovie, sendYtCmd, movie]);
+  }, [watchMovie, movie]);
 
-  // Check initial favorite status
+  // Check initial watchlist & favorite status using canonical TMDB ID
   useEffect(() => {
-    if (!movie?.id || !currentUserId) return;
-    checkFavorite(movie.id, 'movie').then(res => { if ('isFavorite' in res) setIsFavorite(res.isFavorite); });
-  }, [movie?.id, currentUserId]);
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
+      setWatchlistLoading(false);
+      return;
+    }
+    if (!currentUserId) {
+      setInWatchlist(false);
+      setIsFavorite(false);
+      setWatchlistLoading(false);
+      return;
+    }
 
-  const handleIframeLoad = useCallback(() => {
-    setIframeLoaded(true);
-    setTimeout(() => {
-      if (muted) sendYtCmd('mute');
-      setShowTrailer(true);
-    }, 1500);
-  }, [muted, sendYtCmd]);
+    let cancelled = false;
+    setWatchlistLoading(true);
+    Promise.all([
+      checkWatchlist(tmdbId, 'movie'),
+      checkFavorite(tmdbId, 'movie'),
+    ])
+      .then(([wlRes, favRes]) => {
+        if (cancelled) return;
+        setInWatchlist(!!wlRes.inWatchlist);
+        if ('isFavorite' in favRes) setIsFavorite(!!favRes.isFavorite);
+      })
+      .finally(() => {
+        if (!cancelled) setWatchlistLoading(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [tmdbId, currentUserId]);
 
   useEffect(() => {
+    if (initialTmdbDetail) return;
+
     async function fetchAll() {
       try {
         const KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
         if (!KEY) throw new Error('Missing TMDB key');
 
-        const tmdbId = parseInt(idParam);
+        const targetTmdbId = initialMovie?.tmdb_id ? Number(initialMovie.tmdb_id) : parseInt(idParam, 10);
+        if (!Number.isInteger(targetTmdbId) || targetTmdbId <= 0) throw new Error('Invalid movie ID');
 
-        const [detailRes, videosRes, similarRes] = await Promise.all([
-          fetch(`https://api.tmdb.org/3/movie/${tmdbId}?api_key=${KEY}&append_to_response=credits&language=en-US`),
-          fetch(`https://api.tmdb.org/3/movie/${tmdbId}/videos?api_key=${KEY}&language=en-US`),
-          fetch(`https://api.tmdb.org/3/movie/${tmdbId}/similar?api_key=${KEY}&language=en-US`),
-        ]);
-
-        const detail = await detailRes.json();
-        const videos = await videosRes.json();
-        const sim    = await similarRes.json();
-
-        const allVideos = (videos.results || []).filter((v: any) => v.site === 'YouTube');
-
-        const pick = (
-          allVideos.find((v: any) => v.type === 'Trailer' && v.official) ||
-          allVideos.find((v: any) => v.type === 'Trailer') ||
-          allVideos.find((v: any) => v.type === 'Teaser' && v.official) ||
-          allVideos[0]
+        const res = await fetch(
+          `https://api.tmdb.org/3/movie/${targetTmdbId}?api_key=${KEY}&append_to_response=credits,videos,similar,recommendations&language=en-US`
         );
+        const detail = await res.json();
 
-        if (pick) setTrailerKey(pick.key);
-        setSimilar((sim.results || []).slice(0, 15));
-
-        // Fetch AI recommendations from TMDB
-        const recRes = await fetch(`https://api.tmdb.org/3/movie/${tmdbId}/recommendations?api_key=${KEY}&language=en-US`);
-        const recData = await recRes.json();
-        setRecommendations((recData.results || []).slice(0, 20).map((m: any) => ({ ...m, media_type: 'movie' })));
-
-        if (!initialMovie) {
-          setMovie({
-            id: detail.id.toString(),
-            tmdb_id: detail.id,
-            title: detail.title,
-            overview: detail.overview,
-            tagline: detail.tagline,
-            poster_path: detail.poster_path,
-            backdrop_path: detail.backdrop_path,
-            release_date: detail.release_date,
-            runtime: detail.runtime,
-            vote_average: detail.vote_average,
-            genres: detail.genres?.map((g: any) => g.name) || [],
-            cast: detail.credits?.cast?.slice(0, 15) || [],
-          });
-        } else {
-          setMovie((prev: any) => ({
-            ...prev,
-            genres: detail.genres?.map((g: any) => g.name) || prev.genres || [],
-            cast: detail.credits?.cast?.slice(0, 15) || prev.cast || [],
-            runtime: detail.runtime || prev.runtime,
-            tagline: detail.tagline || prev.tagline,
-          }));
-        }
+        const key = pickMovieTrailer(detail?.videos);
+        if (key) setTrailerKey(key);
+        setSimilar((detail?.similar?.results || []).slice(0, 15));
+        setRecommendations((detail?.recommendations?.results || []).slice(0, 20).map((m: any) => ({ ...m, media_type: 'movie' })));
+        setMovie((prev: any) => mergeMovieWithTmdb(prev || initialMovie, detail));
       } catch (err: any) {
         setError(err.message);
       } finally {
@@ -315,18 +475,10 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
       }
     }
     fetchAll();
-  }, [idParam, initialMovie]);
+  }, [idParam, initialMovie, initialTmdbDetail]);
 
   if (loading) {
-    return (
-      <div style={{ background: '#080808', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
-          <div style={{ width: '36px', height: '36px', borderRadius: '50%', border: '2px solid rgba(123,16,22,0.2)', borderTop: '2px solid #7B1016', animation: 'spin 0.9s linear infinite' }} />
-          <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-          <span style={{ color: '#4E4E4E', fontFamily: 'Inter, sans-serif', fontSize: '13px', letterSpacing: '0.06em' }}>LOADING</span>
-        </div>
-      </div>
-    );
+    return <VouxaLoader fullScreen={true} />;
   }
 
   if (error || !movie) {
@@ -376,15 +528,18 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
 
       <div style={{ position: 'relative', width: '100%', height: '100vh', overflow: 'hidden' }}>
 
-        {trailerKey && (
+        {trailerKey && trailerEmbedUrl && (
           <div style={{ 
             position: 'absolute', inset: 0, zIndex: 0, overflow: 'hidden', background: '#000',
-            opacity: showTrailer ? 1 : 0, transition: 'opacity 1s ease-in-out' 
+            opacity: showTrailer ? 1 : 0, transition: 'opacity 1s ease-in-out',
+            pointerEvents: 'none',
           }}>
             <iframe
               ref={iframeRef}
               onLoad={handleIframeLoad}
-              src={`https://www.youtube.com/embed/${trailerKey}?autoplay=1&mute=1&controls=0&loop=1&playlist=${trailerKey}&playsinline=1&enablejsapi=1&origin=${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}`}
+              src={trailerEmbedUrl}
+              tabIndex={-1}
+              aria-hidden="true"
               style={{
                 position: 'absolute',
                 top: '50%', left: '50%',
@@ -584,7 +739,7 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
 </button>
 
             {/* Download Button */}
-            <span className={actionStyles.slot}><button className={actionStyles.icon} aria-label="Download" style={{
+            <span className={actionStyles.slot}><button className={actionStyles.icon} aria-label="Download" onClick={() => setDownloadOpen(true)} style={{
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0,
               background: 'rgba(15,15,15,0.85)', border: '1px solid rgba(255,255,255,0.14)',
               color: '#B9B9B9', fontWeight: 500, fontSize: '13px',
@@ -640,29 +795,34 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
             servers={initialServers} selectedServer={selectedServerIndex}
             onServerChange={setSelectedServerIndex} onClose={() => setWatchMovie(false)}
             onFullscreen={enterFullscreen} warningText={warningText}
+            shieldEnabled={shieldEnabled} onToggleShield={toggleShield}
+            capabilities={capabilities}
+            canRemoteControl={canRemoteControl} isPlaying={isPlaying} isMuted={isPlayerMuted} playbackRate={playbackRate}
+            onTogglePlayPause={togglePlayPause} onSeekBy={seekBy} onToggleMute={togglePlayerMute} onChangeSpeed={changeSpeed}
+            showExternalSubs={capabilities.supportsExternalSubs && externalSubOptions.length > 0}
+            externalSubtitles={externalSubOptions}
+            selectedExternalSubIndex={selectedExternalSubIndex}
+            onChangeExternalSub={setSelectedExternalSubIndex}
           />}
+          {!isVirtualFullscreen && (
+            <PlayerShieldNotice message={redirectNotice} onEnableShield={toggleShield} onDismiss={dismissRedirectNotice} />
+          )}
           <div style={{ flex: 1, minHeight: 0, backgroundColor: '#000', width: '100%', position: 'relative' }}>
             {isVirtualFullscreen && <ExitPlayerFullscreen onExit={exitFullscreen} />}
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 0 }}>
               <div style={{ width: '40px', height: '40px', borderRadius: '50%', border: '2px solid rgba(123,16,22,0.2)', borderTop: '2px solid #7B1016', animation: 'spin 1s linear infinite' }} />
             </div>
             <iframe
+              ref={playerIframeRef}
               data-vouxa-player="true"
-              key={selectedServerIndex}
+              key={`${selectedServerIndex}-${iframeKeySuffix}-${selectedExternalSubIndex}`}
               title={`Watch ${movie.title}`}
-              src={(() => {
-                const template = initialServers[selectedServerIndex]?.url_template || '';
-                let finalUrl = template.replace('{id}', movie.tmdb_id || movie.id).replace('{tmdb_id}', movie.tmdb_id || movie.id);
-                finalUrl = finalUrl.replace('cinesrc.com', 'cinesrc.st');
-                if (!finalUrl) return '';
-                return startSeconds > 0 
-                  ? `${finalUrl}${finalUrl.includes('?') ? '&' : '?'}t=${startSeconds}&start=${startSeconds}` 
-                  : finalUrl;
-              })()}
+              src={playerEmbedUrl}
               width="100%" height="100%"
               frameBorder="0"
               allowFullScreen={true}
-              allow="autoplay; fullscreen"
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              {...playerIframeProps}
               style={{ border: 'none', position: 'relative', zIndex: 1 }}
             />
           </div>
@@ -747,6 +907,25 @@ export function MovieDetailClient({ initialMovie, initialSubtitles, initialServe
       </section>
 
       {/* Modals */}
+      <DownloadModal
+        open={downloadOpen}
+        onClose={() => setDownloadOpen(false)}
+        tmdbId={movie.tmdb_id || movie.id}
+        mediaType="movie"
+        title={movie.title}
+        year={year}
+        servers={initialServers}
+        extraSubtitles={initialSubtitles}
+        defaultQuality={preferences?.default_quality}
+        onPlayOnServer={(srvIdx) => {
+          if (!currentUserId) {
+            setShowAuthMsg(true);
+            return;
+          }
+          setSelectedServerIndex(srvIdx);
+          setWatchMovie(true);
+        }}
+      />
       <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
 
       {showAuthMsg && (

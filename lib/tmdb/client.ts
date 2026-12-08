@@ -1,39 +1,21 @@
 import { cache } from 'react';
 import { TMDBMovie, TMDBSearchResult } from './types';
+import { fetchTmdbJson } from './fetch';
 
-const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
 
-function getApiKey(): string {
-  const key = process.env.TMDB_API_KEY || process.env.NEXT_PUBLIC_TMDB_API_KEY;
-  if (!key) throw new Error('TMDB API key not configured');
-  return key;
-}
-
 export const getMovieDetails = cache(async (tmdbId: number): Promise<TMDBMovie> => {
-  const response = await fetch(
-    `${TMDB_BASE_URL}/movie/${tmdbId}?api_key=${getApiKey()}&append_to_response=credits&language=en-US`,
-    { next: { revalidate: 3600 } }
+  return fetchTmdbJson<TMDBMovie>(
+    `/movie/${tmdbId}?append_to_response=credits&language=en-US`,
+    { revalidate: 3600, timeoutMs: 5000 }
   );
-
-  if (!response.ok) {
-    throw new Error(`TMDB API error: ${response.status} for movie ${tmdbId}`);
-  }
-
-  return response.json();
 });
 
 export const searchMovies = cache(async (query: string, page = 1): Promise<TMDBSearchResult> => {
-  const response = await fetch(
-    `${TMDB_BASE_URL}/search/movie?api_key=${getApiKey()}&query=${encodeURIComponent(query)}&page=${page}&language=en-US`,
-    { next: { revalidate: 300 } }
+  return fetchTmdbJson<TMDBSearchResult>(
+    `/search/movie?query=${encodeURIComponent(query)}&page=${page}&language=en-US`,
+    { revalidate: 300, timeoutMs: 4500 }
   );
-
-  if (!response.ok) {
-    throw new Error(`TMDB search error: ${response.status}`);
-  }
-
-  return response.json();
 });
 
 export function getImageUrl(path: string | null, size: string = 'w500'): string {

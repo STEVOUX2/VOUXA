@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { LayoutGrid, Film, Tv, Cat, Users, Zap, Smile, ChevronDown } from 'lucide-react';
 import { CategoryRow } from './CategoryRow';
+import { VouxaLoader } from './VouxaLoader';
 import type { Movie } from './MovieCard';
 import styles from './CategoryNavigation.module.css';
 
@@ -44,7 +45,7 @@ export function CategoryNavigation() {
     </nav>
     {moreOpen && <div id="more-categories" className={styles.extra}>{more.map(genre => <button key={genre.id} aria-pressed={selected?.id === genre.id} onClick={() => { setSelected(genre); setMoreOpen(false); }}>{genre.label}</button>)}</div>}
     {selected && <div className={styles.results} aria-live="polite" aria-busy={status === 'loading'}>
-      {status === 'loading' ? <p>Loading {selected.label.toLowerCase()} titles…</p> : status === 'error' ? <p>Could not load titles. <button onClick={() => setRetry(n => n + 1)}>Try again</button></p> : movies.length ? <CategoryRow title={selected.label} movies={movies} variant="portrait" /> : <p>No titles found in this category.</p>}
+      {status === 'loading' ? <VouxaLoader fullScreen={false} size={32} label="" /> : status === 'error' ? <p>Could not load titles. <button onClick={() => setRetry(n => n + 1)}>Try again</button></p> : movies.length ? <CategoryRow title={selected.label} movies={movies} variant="portrait" /> : <p>No titles found in this category.</p>}
     </div>}
   </section>;
 }

@@ -111,7 +111,7 @@ export default function PlaylistDetailClient({ playlist: initialPlaylist, initia
       showToast(res.error, 'error');
     } else {
       showToast(`Removed ${title}`, 'success');
-      setItems(prev => prev.filter(item => !(item.tmdb_id === itemId && item.media_type === mediaType)));
+      setItems(prev => prev.filter(item => !((item.tmdb_id ?? item.item_id) === itemId && item.media_type === mediaType)));
     }
   };
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useTransition } from 'react';
+import { useState, useRef, useTransition, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { updateProfile, updatePreferences, deleteReview } from '@/app/actions/user';
@@ -9,7 +9,7 @@ import { logout } from '@/app/auth/actions';
 import * as LucideIcons from 'lucide-react';
 
 interface ProfileProps {
-  initialTab?: 'overview' | 'settings';
+  initialTab?: 'overview' | 'goals' | 'reviews' | 'settings' | 'preferences';
   user: any;
   profile: any;
   preferences: any;
@@ -33,10 +33,13 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
 
   const [displayName, setDisplayName] = useState(profile?.display_name || '');
   const [editUsername, setEditUsername] = useState(profile?.username || '');
+  const [bio, setBio] = useState(profile?.bio || '');
   const [currentUsername, setCurrentUsername] = useState(profile?.username || '');
   const [liveUsername, setLiveUsername] = useState(profile?.display_name || profile?.username || user.user_metadata?.first_name || user.email?.split('@')[0] || 'User');
+  const [liveBio, setLiveBio] = useState(profile?.bio || '');
   const [avatarPreview, setAvatarPreview] = useState<string | null>(profile?.avatar_url || null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const modalFileInputRef = useRef<HTMLInputElement>(null);
 
   const [language, setLanguage] = useState(preferences?.language || 'en');
   const [autoplayNext, setAutoplayNext] = useState(preferences?.autoplay_next !== false);
@@ -44,7 +47,20 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
   const [emailNotifications, setEmailNotifications] = useState(preferences?.email_notifications !== false);
   const [langOpen, setLangOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
+  const prefsContainerRef = useRef<HTMLDivElement>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  useEffect(() => {
+    if (!langOpen && !qualityOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (prefsContainerRef.current && !prefsContainerRef.current.contains(e.target as Node)) {
+        setLangOpen(false);
+        setQualityOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [langOpen, qualityOpen]);
 
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
@@ -63,6 +79,11 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        showToast('Avatar image must be under 5MB.', 'error');
+        e.target.value = '';
+        return;
+      }
       const reader = new FileReader();
       reader.onloadend = () => setAvatarPreview(reader.result as string);
       reader.readAsDataURL(file);
@@ -79,8 +100,12 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
     } else {
       setIsEditing(false);
       if (displayName.trim()) setLiveUsername(displayName.trim());
-      if (editUsername.trim()) setCurrentUsername(editUsername.trim());
+      if (res.profile?.avatar_url) setAvatarPreview(res.profile.avatar_url);
+      if (res.profile?.username) setCurrentUsername(res.profile.username);
+      else if (editUsername.trim()) setCurrentUsername(editUsername.trim());
+      setLiveBio(bio.trim());
       setSaved(true);
+      showToast('Profile updated successfully!', 'success');
       setTimeout(() => setSaved(false), 2500);
       router.refresh();
     }
@@ -95,7 +120,12 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
     formData.set('emailNotifications', emailNotifications.toString());
     const res = await updatePreferences(formData);
     if (res.error) showToast(res.error, 'error');
-    else { setSaved(true); showToast('Preferences saved successfully!', 'success'); setTimeout(() => setSaved(false), 2000); }
+    else {
+      setSaved(true);
+      showToast('Preferences saved successfully!', 'success');
+      setTimeout(() => setSaved(false), 2000);
+      router.refresh();
+    }
     setPrefsLoading(false);
   };
 
@@ -123,7 +153,7 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
     { href: '/achievements', label: 'Achievements', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg> },
   ];
 
-  const tabs = ['overview', 'goals', 'settings', 'preferences'] as const;
+  const tabs = ['overview', 'goals', 'reviews', 'settings', 'preferences'] as const;
 
   const handleShareProfile = () => {
     const url = `${window.location.origin}/u/${currentUsername}`;
@@ -299,7 +329,8 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
                   <span style={{ background: 'linear-gradient(135deg, rgba(123,16,22,0.3), rgba(93,15,20,0.2))', border: '1px solid rgba(123,16,22,0.5)', borderRadius: '20px', padding: '3px 10px', fontSize: '11px', fontWeight: 700, color: '#ff6b6b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Admin</span>
                 )}
               </div>
-              <div style={{ fontSize: '14px', color: '#7E7E7E', fontWeight: 400 }}>{user.email}</div>
+              <div style={{ fontSize: '14px', color: '#7E7E7E', fontWeight: 400 }}>{user.email}{currentUsername ? ` • @${currentUsername}` : ''}</div>
+              {liveBio && <div style={{ fontSize: '13px', color: '#B9B9B9', marginTop: '6px', maxWidth: '480px', lineHeight: 1.4 }}>{liveBio}</div>}
             </div>
           </div>
 
@@ -580,7 +611,7 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
               <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '16px', overflow: 'hidden' }}>
                 <div style={{ padding: '20px 28px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                   <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#F2F2F0' }}>Edit Profile</h2>
-                  <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#7E7E7E' }}>Update your display name and avatar</p>
+                  <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#7E7E7E' }}>Update your display name, username, bio, and avatar</p>
                 </div>
                 <div style={{ padding: '28px' }}>
                   <form onSubmit={handleSave}>
@@ -601,13 +632,38 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
                     </div>
 
                     {/* Display Name */}
-                    <div style={{ marginBottom: '24px' }}>
+                    <div style={{ marginBottom: '20px' }}>
                       <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#7E7E7E', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px' }}>Display Name</label>
                       <input
                         type="text" name="displayName" value={displayName}
                         onChange={e => setDisplayName(e.target.value)}
                         placeholder="Enter a display name"
-                        style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '14px 16px', borderRadius: '10px', fontSize: '15px', outline: 'none', fontFamily: 'Inter, sans-serif' }}
+                        style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '14px 16px', borderRadius: '10px', fontSize: '15px', outline: 'none', fontFamily: 'Inter, sans-serif', boxSizing: 'border-box' }}
+                      />
+                    </div>
+
+                    {/* Username */}
+                    <div style={{ marginBottom: '20px' }}>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#7E7E7E', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px' }}>Username</label>
+                      <input
+                        type="text" name="username" value={editUsername}
+                        onChange={e => setEditUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                        placeholder="Enter username (letters, numbers, _)"
+                        style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '14px 16px', borderRadius: '10px', fontSize: '15px', outline: 'none', fontFamily: 'Inter, sans-serif', boxSizing: 'border-box' }}
+                      />
+                    </div>
+
+                    {/* Bio */}
+                    <div style={{ marginBottom: '24px' }}>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#7E7E7E', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px' }}>Bio</label>
+                      <textarea
+                        name="bio"
+                        rows={3}
+                        maxLength={300}
+                        value={bio}
+                        onChange={e => setBio(e.target.value)}
+                        placeholder="Tell others what movies and shows you love..."
+                        style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '14px 16px', borderRadius: '10px', fontSize: '14px', outline: 'none', fontFamily: 'Inter, sans-serif', resize: 'vertical', boxSizing: 'border-box' }}
                       />
                     </div>
 
@@ -622,14 +678,14 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
             )}
 
             {activeTab === 'preferences' && (
-              <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '16px', overflow: 'hidden' }}>
+              <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '16px', overflow: 'visible' }}>
                 <div style={{ padding: '20px 28px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                   <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#F2F2F0' }}>Playback Preferences</h2>
                   <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#7E7E7E' }}>Customize your streaming experience</p>
                 </div>
                 <div style={{ padding: '28px' }}>
                   <form onSubmit={handleSavePrefs}>
-                    <div className="prefs-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '24px' }}>
+                    <div ref={prefsContainerRef} className="prefs-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '24px' }}>
                       {/* Language Select */}
                       <div style={{ position: 'relative' }}>
                         <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#7E7E7E', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px' }}>Interface Language</label>
@@ -749,26 +805,30 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
 
       {/* Edit Profile Modal */}
       {isEditing && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)' }}>
-          <div style={{ width: '100%', maxWidth: '440px', background: '#111', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '20px', padding: '32px', boxShadow: '0 24px 80px rgba(0,0,0,0.6)' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#F2F2F0', marginBottom: '24px', margin: '0 0 24px' }}>Edit Profile</h2>
+        <div style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)', padding: '16px' }}>
+          <div style={{ width: '100%', maxWidth: '440px', maxHeight: '90vh', overflowY: 'auto', background: '#111', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '20px', padding: '28px', boxShadow: '0 24px 80px rgba(0,0,0,0.6)' }}>
+            <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#F2F2F0', margin: '0 0 24px' }}>Edit Profile</h2>
             <form onSubmit={handleSave}>
               <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
-                <div onClick={() => fileInputRef.current?.click()} style={{ width: '90px', height: '90px', borderRadius: '50%', background: 'linear-gradient(135deg, #7B1016, #5D0F14)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '32px', fontWeight: 700, color: '#F2F2F0', cursor: 'pointer', overflow: 'hidden', border: '2px dashed rgba(255,255,255,0.2)' }}>
+                <div onClick={() => modalFileInputRef.current?.click()} style={{ width: '90px', height: '90px', borderRadius: '50%', background: 'linear-gradient(135deg, #7B1016, #5D0F14)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '32px', fontWeight: 700, color: '#F2F2F0', cursor: 'pointer', overflow: 'hidden', border: '2px dashed rgba(255,255,255,0.2)' }}>
                   {avatarPreview ? <img src={avatarPreview} alt="Avatar preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : username[0]?.toUpperCase()}
                 </div>
-                <input type="file" name="avatar" ref={fileInputRef} onChange={handleFileChange} accept="image/*" style={{ display: 'none' }} />
+                <input type="file" name="avatar" ref={modalFileInputRef} onChange={handleFileChange} accept="image/*" style={{ display: 'none' }} />
               </div>
               <div style={{ marginBottom: '16px' }}>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#7E7E7E', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px' }}>Display Name</label>
-                <input type="text" name="displayName" value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Enter display name" style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '12px 16px', borderRadius: '10px', fontSize: '15px', outline: 'none', fontFamily: 'Inter, sans-serif' }} />
+                <input type="text" name="displayName" value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Enter display name" style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '12px 16px', borderRadius: '10px', fontSize: '15px', outline: 'none', fontFamily: 'Inter, sans-serif', boxSizing: 'border-box' }} />
+              </div>
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#7E7E7E', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px' }}>Username</label>
+                <input type="text" name="username" value={editUsername} onChange={e => setEditUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} placeholder="Enter username (letters, numbers, _)" style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '12px 16px', borderRadius: '10px', fontSize: '15px', outline: 'none', fontFamily: 'Inter, sans-serif', boxSizing: 'border-box' }} />
               </div>
               <div style={{ marginBottom: '24px' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#7E7E7E', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px' }}>Username</label>
-                <input type="text" name="username" value={editUsername} onChange={e => setEditUsername(e.target.value.toLowerCase().replace(/[^a-z0-9]/g, ''))} placeholder="Enter username (alphanumeric only)" style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '12px 16px', borderRadius: '10px', fontSize: '15px', outline: 'none', fontFamily: 'Inter, sans-serif' }} />
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#7E7E7E', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px' }}>Bio</label>
+                <textarea name="bio" rows={3} maxLength={300} value={bio} onChange={e => setBio(e.target.value)} placeholder="Tell others about your taste..." style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '12px 16px', borderRadius: '10px', fontSize: '14px', outline: 'none', fontFamily: 'Inter, sans-serif', resize: 'vertical', boxSizing: 'border-box' }} />
               </div>
               <div style={{ display: 'flex', gap: '12px' }}>
-                <button type="button" onClick={() => { setIsEditing(false); setAvatarPreview(profile?.avatar_url || null); setDisplayName(profile?.display_name || ''); setEditUsername(profile?.username || ''); }} style={{ flex: 1, background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', padding: '12px', borderRadius: '10px', color: '#ECE8DD', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
+                <button type="button" onClick={() => { setIsEditing(false); setAvatarPreview(profile?.avatar_url || null); setDisplayName(profile?.display_name || ''); setEditUsername(profile?.username || ''); setBio(profile?.bio || ''); }} style={{ flex: 1, background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', padding: '12px', borderRadius: '10px', color: '#ECE8DD', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
                 <button type="submit" disabled={loading} style={{ flex: 1, background: '#7B1016', border: 'none', padding: '12px', borderRadius: '10px', color: '#fff', fontSize: '14px', fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1 }}>{loading ? 'Saving...' : 'Save'}</button>
               </div>
             </form>
