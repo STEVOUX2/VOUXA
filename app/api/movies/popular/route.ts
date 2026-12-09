@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
 const BASE_URL = 'https://api.tmdb.org/3';
 
-export const revalidate = 3600; // Cache for 1 hour
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {

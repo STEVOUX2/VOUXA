@@ -14,17 +14,23 @@ export default async function AdminTmdbPage() {
     .from("vouxa_settings")
     .select("homepage_config")
     .eq("id", 1)
-    .single();
+    .maybeSingle();
 
-  const config = settings?.homepage_config || {
-    sections: [
-      { id: "hero", title: "Hero", type: "trending/all/day", active: true },
-      { id: "trending", title: "Trending", type: "trending/all/day", active: true },
-      { id: "top_rated", title: "Top Rated", type: "movie/top_rated", active: true },
-      { id: "new_releases", title: "New Releases", type: "movie/now_playing", active: true },
-      { id: "comedy", title: "Comedy", type: "discover/movie?with_genres=35", active: true },
-      { id: "popular", title: "Popular", type: "movie/popular", active: true }
-    ]
+  const defaultSections = [
+    { id: "hero", title: "Hero", type: "trending/all/day", active: true },
+    { id: "trending", title: "Trending", type: "trending/all/day", active: true },
+    { id: "top_rated", title: "Top Rated", type: "movie/top_rated", active: true },
+    { id: "new_releases", title: "New Releases", type: "movie/now_playing", active: true },
+    { id: "comedy", title: "Comedy", type: "discover/movie?with_genres=35", active: true },
+    { id: "popular", title: "Popular", type: "movie/popular", active: true }
+  ];
+
+  const rawConfig = (settings?.homepage_config as Record<string, any>) || {};
+  const config = {
+    ...rawConfig,
+    sections: Array.isArray(rawConfig.sections) && rawConfig.sections.length > 0
+      ? rawConfig.sections
+      : defaultSections,
   };
 
   return (

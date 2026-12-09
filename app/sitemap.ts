@@ -5,10 +5,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://vouxa.site';
   const supabase = await createClient();
 
-  const { data: mediaItems } = await supabase.from('movies').select('id, updated_at, media_type');
+  const { data: mediaItems } = await supabase.from('movies').select('id, tmdb_id, updated_at');
 
   const mediaUrls = (mediaItems || []).map((item) => ({
-    url: `${baseUrl}/${item.media_type === 'tv' ? 'tv' : 'movie'}/${item.id}`,
+    url: `${baseUrl}/movie/${item.tmdb_id || item.id}`,
     lastModified: new Date(item.updated_at || new Date()),
     changeFrequency: 'weekly' as const,
     priority: 0.8,

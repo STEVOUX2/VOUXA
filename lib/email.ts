@@ -6,12 +6,12 @@ const transporter = nodemailer.createTransport({
   port: parseInt(process.env.SMTP_PORT || '587'),
   secure: false, // true for 465, false for other ports
   auth: {
-    user: process.env.SMTP_USER || 'info.vouxa@gmail.com',
-    pass: process.env.SMTP_PASSWORD || 'kimc pcql bjnc lnnn',
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASSWORD || '',
   },
 });
 
-const FROM_EMAIL = process.env.SMTP_FROM || '"VOUXA <info.vouxa@gmail.com>"';
+const FROM_EMAIL = process.env.SMTP_FROM || (process.env.SMTP_USER ? `"VOUXA <${process.env.SMTP_USER}>"` : 'noreply@vouxa.app');
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
 
 // Global email wrapper for a premium, dark-themed presentation

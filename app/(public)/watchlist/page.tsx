@@ -1,15 +1,14 @@
-import { auth } from '@/auth';
+import { getActiveViewerContext } from '@/lib/auth/session';
 import { createClient } from '@/utils/supabase/server';
 import WatchlistClient from './WatchlistClient';
 
 export default async function WatchlistPage() {
-  const session = await auth();
-  const user = session?.user ?? null;
+  const viewer = await getActiveViewerContext();
 
-  if (!user) {
+  if (!viewer) {
     return (
-      <div style={{ minHeight: '100vh', background: '#080808', paddingTop: '160px', paddingBottom: '120px', fontFamily: 'Inter, system-ui, sans-serif' }}>
-        <div style={{ maxWidth: '600px', margin: '0 auto', textAlign: 'center', padding: '64px', background: 'rgba(255,255,255,0.03)', borderRadius: '24px', border: '1px solid rgba(255,255,255,0.05)' }}>
+      <div style={{ minHeight: '100dvh', background: '#080808', padding: 'clamp(88px, 14vh, 140px) 16px calc(114px + env(safe-area-inset-bottom))', fontFamily: 'Inter, system-ui, sans-serif' }}>
+        <div style={{ maxWidth: '560px', margin: '0 auto', textAlign: 'center', padding: 'clamp(28px, 6vw, 56px) clamp(20px, 5vw, 48px)', background: 'rgba(255,255,255,0.03)', borderRadius: '24px', border: '1px solid rgba(255,255,255,0.06)' }}>
           <div style={{ 
             width: '64px', height: '64px', borderRadius: '50%', background: 'linear-gradient(135deg, #5D0F14, #7B1016)', 
             display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px auto',
@@ -33,14 +32,10 @@ export default async function WatchlistPage() {
   const { data } = await supabase
     .from('user_watchlist')
     .select('tmdb_id, media_type')
-    .eq('user_id', user.id)
+    .eq('user_id', viewer.ownerId)
     .order('added_at', { ascending: false });
 
   const items = data || [];
 
-  return (
-    <div style={{ minHeight: '100vh', background: '#080808', paddingTop: '120px', paddingBottom: '120px', fontFamily: 'Inter, system-ui, sans-serif' }}>
-      <WatchlistClient initialItems={items} />
-    </div>
-  );
+  return <WatchlistClient initialItems={items} />;
 }

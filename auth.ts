@@ -4,6 +4,7 @@ import Discord from 'next-auth/providers/discord';
 import Credentials from 'next-auth/providers/credentials';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
+import { ensureAuthUser } from '@/lib/supabase/ensure-auth-user';
 
 // Admin Supabase client (service role) for profile upserts
 function getAdminSupabase() {
@@ -90,7 +91,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           },
           { onConflict: 'email', ignoreDuplicates: false }
         );
-        if (error) console.error("OAuth profile upsert error:", error);
+        if (error) {
+          console.error("OAuth profile upsert error:", error);
+        } else {
+          await ensureAuthUser(supabase, userId, user.email!, user.name);
+        }
       }
       return true;
     },

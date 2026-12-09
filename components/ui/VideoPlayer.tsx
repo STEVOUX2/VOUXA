@@ -44,10 +44,10 @@ export function VideoPlayer({ tmdbId, title, subtitles = [], initialRuntime = 0 
     if (isTheaterMode) {
       document.body.style.overflow = 'hidden';
     } else {
-      document.body.style.overflow = 'auto';
+      document.body.style.overflow = '';
     }
     return () => {
-      document.body.style.overflow = 'auto';
+      document.body.style.overflow = '';
     };
   }, [isTheaterMode]);
 
@@ -55,19 +55,19 @@ export function VideoPlayer({ tmdbId, title, subtitles = [], initialRuntime = 0 
     <>
       {/* Theater Mode Overlay */}
       {isTheaterMode && (
-        <div className="fixed inset-0 bg-black/95 z-40 transition-opacity duration-500" />
+        <div className="fixed inset-0 bg-black/95 z-[1200] transition-opacity duration-500" />
       )}
 
       <div className={`relative w-full max-w-6xl mx-auto transition-all duration-500 ${
-        isTheaterMode ? 'fixed inset-4 z-50 flex flex-col items-center justify-center max-w-none' : 'mt-8 mb-12'
+        isTheaterMode ? 'fixed inset-3 md:inset-6 z-[1210] flex flex-col items-center justify-center max-w-none' : 'mt-4 mb-10'
       }`}>
         {/* Controls Bar */}
-        <div className={`flex items-center justify-between mb-4 w-full ${isTheaterMode ? 'max-w-6xl' : ''}`}>
-          <h2 className="font-display text-xl text-white font-semibold truncate max-w-[60%]">
+        <div className={`flex flex-wrap items-center justify-between gap-3 mb-4 w-full ${isTheaterMode ? 'max-w-6xl' : ''}`}>
+          <h2 className="font-display text-lg md:text-xl text-white font-semibold truncate max-w-full sm:max-w-[55%]">
             Watching: <span className="text-primary">{title}</span>
           </h2>
           
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {subtitles.length > 0 && (
               <div className="flex items-center gap-2">
                 <select 

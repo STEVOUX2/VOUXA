@@ -5,13 +5,14 @@ import { MovieCard, Movie } from './MovieCard';
 
 interface CategoryRowProps {
   title: string;
+  eyebrow?: string;
   movies: Movie[];
   variant?: 'portrait' | 'landscape';
   showTop10?: boolean;
   showToggles?: boolean;
 }
 
-export function CategoryRow({ title, movies, variant = 'portrait', showTop10 = false, showToggles = false }: CategoryRowProps) {
+export function CategoryRow({ title, eyebrow, movies, variant = 'portrait', showTop10 = false, showToggles = false }: CategoryRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const [showLeft, setShowLeft] = useState(false);
   const [showRight, setShowRight] = useState(true);
@@ -75,16 +76,25 @@ export function CategoryRow({ title, movies, variant = 'portrait', showTop10 = f
           scroll-padding-inline-start: 24px;
         }
       }
-      @media (max-width: 768px) {
+      @media (max-width: 850px) {
         .cat-row-container {
-          padding-left: 16px !important;
-          padding-right: 16px !important;
+          padding-left: 14px !important;
+          padding-right: 14px !important;
+        }
+        .cat-header-row {
+          margin-bottom: 11px !important;
         }
         .cat-scroll-container {
-          scroll-padding-inline-start: 16px;
+          gap: 10px !important;
+          padding-bottom: 6px !important;
+          scroll-padding-inline-start: 14px !important;
+          scroll-snap-type: x proximity !important;
         }
         .cat-title {
-          font-size: 15px !important;
+          font-size: 17px !important;
+        }
+        .cat-eyebrow {
+          display: none !important;
         }
       }
       @media (max-width: 767px) {
@@ -99,43 +109,52 @@ export function CategoryRow({ title, movies, variant = 'portrait', showTop10 = f
       onMouseLeave={() => setHovered(false)}
     >
       {/* Header */}
-      <div className="cat-row-container" style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        marginBottom: '18px',
+      <div className="cat-row-container cat-header-row" style={{
+        display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between',
+        marginBottom: '20px',
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {/* Crimson accent line */}
-          <div style={{
-            width: '2px', height: '18px',
-            background: 'linear-gradient(180deg, #7B1016, #5D0F14)',
-            borderRadius: '999px', flexShrink: 0,
-          }} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
+          {eyebrow && (
+            <span className="cat-eyebrow" style={{
+              fontFamily: 'Inter, system-ui, sans-serif',
+              fontSize: '10px',
+              fontWeight: 600,
+              letterSpacing: '0.18em',
+              textTransform: 'uppercase',
+              color: showTop10 ? '#C8A96A' : '#8E8882',
+            }}>
+              {eyebrow}
+            </span>
+          )}
           <h2 className="cat-title" style={{
-            fontFamily: 'Inter, system-ui, sans-serif',
-            fontWeight: 700,
-            color: '#F2F2F0',
+            fontFamily: 'var(--font-display), Georgia, serif',
+            fontWeight: 600,
+            fontSize: 'clamp(1.2rem, 2.2vw, 1.55rem)',
+            color: '#ECE8DD',
             margin: 0,
-            letterSpacing: '-0.01em',
+            letterSpacing: '-0.02em',
+            lineHeight: 1.15,
           }}>
             {title}
           </h2>
         </div>
 
         {showToggles && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '18px', paddingBottom: '2px' }}>
             {(['all', 'movies', 'series'] as const).map(tab => (
               <button
                 key={tab}
+                data-compact="true"
                 onClick={() => setActiveTab(tab)}
                 style={{
                   background: 'none', border: 'none', cursor: 'pointer',
                   fontFamily: 'Inter, system-ui, sans-serif',
-                  fontWeight: 500, fontSize: '12px',
-                  letterSpacing: '0.04em',
+                  fontWeight: activeTab === tab ? 600 : 500, fontSize: '12px',
+                  letterSpacing: '0.05em',
                   textTransform: 'capitalize',
-                  color: activeTab === tab ? '#ECE8DD' : '#7E7E7E',
-                  borderBottom: activeTab === tab ? '1px solid rgba(236,232,221,0.5)' : '1px solid transparent',
-                  paddingBottom: '3px',
+                  color: activeTab === tab ? '#ECE8DD' : '#8E8882',
+                  borderBottom: activeTab === tab ? '1.5px solid #C8A96A' : '1.5px solid transparent',
+                  paddingBottom: '4px',
                   transition: 'color 0.25s, border-color 0.25s',
                 }}
               >

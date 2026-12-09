@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { ensureAuthUser } from '@/lib/supabase/ensure-auth-user';
 
 export async function POST(request: NextRequest) {
   try {
@@ -69,6 +70,13 @@ export async function POST(request: NextRequest) {
       console.error('Signup insert error:', insertError);
       return NextResponse.json({ error: 'Failed to create account. Please try again.' }, { status: 500 });
     }
+
+    await ensureAuthUser(
+      supabase,
+      newProfile.id,
+      newProfile.email,
+      `${firstName} ${lastName}`.trim()
+    );
 
     return NextResponse.json({ success: true, user: newProfile }, { status: 201 });
   } catch (err) {

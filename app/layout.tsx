@@ -23,7 +23,11 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   applicationName: 'Vouxa',
   appleWebApp: { capable: true, title: 'Vouxa', statusBarStyle: 'black-translucent' },
-  icons: { apple: '/pwa/apple-touch-icon.png' },
+  icons: {
+    icon: '/logo.svg',
+    shortcut: '/logo.svg',
+    apple: '/pwa/apple-touch-icon.png',
+  },
   metadataBase: new URL(SITE_URL),
   title: {
     template: '%s | VOUXA',

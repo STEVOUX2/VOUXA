@@ -24,7 +24,7 @@ export default function MovieTable() {
       const data = await res.json();
       if (res.ok) {
         setMovies(data.movies || []);
-        setTotalPages(Math.ceil((data.total || 0) / 20));
+        setTotalPages(data.totalPages || Math.ceil((data.total || data.count || 0) / 20));
       }
     } catch (err) {
       console.error("Failed to fetch movies", err);

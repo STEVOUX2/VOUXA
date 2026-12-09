@@ -2,21 +2,44 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { Search, LayoutGrid, Film, Tv, Cat } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { Search } from 'lucide-react';
 import styles from './MobileHome.module.css';
 
 export function MobileHomeHeader() {
-  return <div className={styles.top}>
-    <Link href="/" aria-label="Vouxa home" className={styles.logo}><Image src="/logo.svg" width={134} height={36} alt="VOUXA" priority /></Link>
-    <form action="/search" role="search" className={styles.search}>
-      <input name="q" type="search" aria-label="Search movies and shows" placeholder="Search movies, shows…" required />
-      <button type="submit" aria-label="Search"><Search size={19} /></button>
-    </form>
-    <nav className={styles.categories} aria-label="Browse by type">
-      <Link href="/" aria-current="page"><LayoutGrid size={17} />All</Link>
-      <Link href="/movies"><Film size={17} />Movies</Link>
-      <Link href="/tv"><Tv size={17} />TV Shows</Link>
-      <Link href="/anime"><Cat size={17} />Anime</Link>
-    </nav>
-  </div>;
+  const pathname = usePathname() || '/';
+
+  const tabs = [
+    { href: '/', label: 'Home', active: pathname === '/' },
+    { href: '/movies', label: 'Movies', active: pathname.startsWith('/movies') },
+    { href: '/tv', label: 'TV Shows', active: pathname.startsWith('/tv') },
+    { href: '/anime', label: 'Anime', active: pathname.startsWith('/anime') },
+  ];
+
+  return (
+    <header className={styles.top}>
+      <div className={styles.topRow}>
+        <Link href="/" aria-label="Vouxa home" className={styles.logo}>
+          <Image src="/logo.svg" width={104} height={28} alt="VOUXA" priority />
+        </Link>
+        <button
+          type="button"
+          data-compact="true"
+          onClick={() => window.dispatchEvent(new CustomEvent('vouxa:open-search'))}
+          aria-label="Open search"
+          className={styles.searchTrigger}
+          style={{ border: 0, cursor: 'pointer' }}
+        >
+          <Search size={19} strokeWidth={2} />
+        </button>
+      </div>
+      <nav className={styles.categories} aria-label="Browse by type">
+        {tabs.map((tab) => (
+          <Link key={tab.href} href={tab.href} aria-current={tab.active ? 'page' : undefined}>
+            {tab.label}
+          </Link>
+        ))}
+      </nav>
+    </header>
+  );
 }

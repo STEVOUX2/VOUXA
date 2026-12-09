@@ -81,6 +81,11 @@ function normalizeLegacyHost(url: string): string {
 function fillWatchPartyTemplate(rawTemplate: string, mediaType: string, idStr: string): string {
   let url = normalizeLegacyHost(rawTemplate);
   if (mediaType === 'tv') {
+    if (url.includes('/embed/movie/')) {
+      url = url.replace('/embed/movie/', '/embed/tv/');
+    } else if (/\/movie\/(\{tmdb_id\}|\{id\})/i.test(url)) {
+      url = url.replace(/\/movie\//i, '/tv/');
+    }
     url = url
       .replace('/{s}/{e}', '?s={s}&e={e}')
       .replace('?tmdb={id}&season={s}&episode={e}', '/{id}?s={s}&e={e}')
@@ -92,6 +97,9 @@ function fillWatchPartyTemplate(rawTemplate: string, mediaType: string, idStr: s
   url = url.replace('{tmdb_id}', idStr).replace('{id}', idStr);
   if (mediaType === 'tv' && url.includes('cinesrc') && !/[?&]s=/.test(url) && !url.includes('/1/1')) {
     url += url.includes('?') ? '&s=1&e=1' : '?s=1&e=1';
+  }
+  if (mediaType === 'tv' && !url.includes('cinesrc') && !url.includes('/1/1') && !/[?&](s|season)=/i.test(url)) {
+    url = url.replace(/(\/(?:tv)\/\d+)(\?|$)/i, '$1/1/1$2');
   }
   return url;
 }
@@ -203,41 +211,59 @@ export function getWatchPartyServers(
     if (!raw) return fallback;
     return {
       name: dbMatch?.name || fallback.name,
-      url: normalizeLegacyHost(raw)
-        .replace('{tmdb_id}', idStr)
-        .replace('{id}', idStr)
-        .replace('{season}', '1')
-        .replace('{episode}', '1')
-        .replace('{s}', '1')
-        .replace('{e}', '1'),
+      url: fillWatchPartyTemplate(raw, normalizedType, idStr),
     };
   });
+}
+
+export function appendWatchPartyStartTime(embedUrl: string, startSeconds: number): string {
+  if (!embedUrl || !Number.isFinite(startSeconds) || startSeconds <= 2) return embedUrl;
+  const sec = Math.floor(startSeconds);
+  const provider = detectPlayerProvider(embedUrl);
+  try {
+    const url = new URL(embedUrl);
+    if (provider === 'cinesrc') {
+      url.searchParams.set('t', String(sec));
+    } else if (provider === 'vidfast' || provider === 'vidzen') {
+      url.searchParams.set('startAt', String(sec));
+    } else if (provider === 'vidnext' || provider === 'vidprime') {
+      url.searchParams.set('progress', String(sec));
+    }
+    return url.toString();
+  } catch {
+    return embedUrl;
+  }
 }
 
 export function sendWatchPartySyncCommand(
   iframeWindow: Window,
   activeUrl: string,
   playerEvent: string,
-  currentTime: number
+  currentTime: number,
+  playbackRate?: number
 ) {
   const provider = detectPlayerProvider(activeUrl);
   if (provider === 'cinesrc') {
     if (playerEvent === 'play' || playerEvent === 'pause') {
       iframeWindow.postMessage({ type: 'cinesrc:command', command: playerEvent, args: [] }, '*');
-    } else if (playerEvent === 'seeked') {
-      iframeWindow.postMessage({ type: 'cinesrc:command', command: 'seek', args: [currentTime] }, '*');
+    } else if (playerEvent === 'seeked' || playerEvent === 'seek') {
+      iframeWindow.postMessage({ type: 'cinesrc:command', command: 'seek', args: [Math.floor(currentTime)] }, '*');
+    } else if (playerEvent === 'ratechange' && playbackRate) {
+      iframeWindow.postMessage({ type: 'cinesrc:command', command: 'setPlaybackRate', args: [playbackRate] }, '*');
     }
   } else if (provider === 'vidfast' || provider === 'vidzen') {
     if (playerEvent === 'play' || playerEvent === 'pause') {
       iframeWindow.postMessage({ command: playerEvent }, '*');
-    } else if (playerEvent === 'seeked') {
-      iframeWindow.postMessage({ command: 'seek', time: currentTime }, '*');
+    } else if (playerEvent === 'seeked' || playerEvent === 'seek') {
+      iframeWindow.postMessage({ command: 'seek', time: Math.floor(currentTime) }, '*');
     }
   } else if (provider === 'vidnext' || provider === 'vidprime') {
     if (playerEvent === 'play' || playerEvent === 'pause') {
       iframeWindow.postMessage({ action: playerEvent }, '*');
-    } else if (playerEvent === 'seeked') {
-      iframeWindow.postMessage({ action: 'seek', time: currentTime }, '*');
+    } else if (playerEvent === 'seeked' || playerEvent === 'seek') {
+      iframeWindow.postMessage({ action: 'seek', time: Math.floor(currentTime) }, '*');
+    } else if (playerEvent === 'ratechange' && playbackRate) {
+      iframeWindow.postMessage({ action: 'setPlaybackRate', rate: playbackRate }, '*');
     }
   }
 }

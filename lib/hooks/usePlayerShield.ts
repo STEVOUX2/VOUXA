@@ -335,7 +335,7 @@ export function usePlayerShield({
       if (provider === 'cinesrc') {
         targetWindow.postMessage({ type: 'cinesrc:command', command: 'setPlaybackRate', args: [rate] }, '*');
       } else if (provider === 'vidnext' || provider === 'vidprime') {
-        targetWindow.postMessage({ action: 'setSpeed', rate }, '*');
+        targetWindow.postMessage({ action: 'setPlaybackRate', rate }, '*');
       }
       setPlaybackRate(rate);
     },

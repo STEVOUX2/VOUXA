@@ -2,19 +2,19 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import Link from 'next/link';
 
-import { auth } from '@/auth';
+import { getActiveViewerContext } from '@/lib/auth/session';
 
 export const metadata = { title: 'My Favorites | VOUXA' };
 
 export default async function FavoritesPage() {
-  const session = await auth();
-  if (!session?.user) redirect('/');
+  const viewer = await getActiveViewerContext();
+  if (!viewer) redirect('/');
   const supabase = await createClient();
 
   const { data: favorites } = await supabase
     .from('user_favorites')
     .select('*')
-    .eq('user_id', session.user.id)
+    .eq('user_id', viewer.ownerId)
     .order('created_at', { ascending: false });
 
   const items = favorites || [];

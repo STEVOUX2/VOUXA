@@ -3,9 +3,12 @@
 import { useState, useEffect } from 'react';
 import { HeroSection } from '@/components/ui/HeroSection';
 import { CategoryRow } from '@/components/ui/CategoryRow';
+import { EditorialSpotlight } from '@/components/ui/EditorialSpotlight';
+import { MobileHomeHeader } from '@/components/ui/MobileHomeHeader';
 import { VouxaLoader } from '@/components/ui/VouxaLoader';
+import { pickAcclaimedSpotlight, useHourlySlot } from '@/lib/utils/spotlight';
 
-const ANIME_CACHE_KEY = 'vouxa_anime_cache_v1';
+const ANIME_CACHE_KEY = 'vouxa_anime_cache_v2';
 const CACHE_TTL = 5 * 60 * 1000;
 
 interface AnimeData {
@@ -22,13 +25,14 @@ interface AnimeData {
 export function AnimeClient() {
   const [data, setData] = useState<AnimeData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const spotlightOffset = useHourlySlot();
 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(ANIME_CACHE_KEY);
       if (raw) {
         const { ts, payload } = JSON.parse(raw);
-        if (Date.now() - ts < CACHE_TTL && payload) {
+        if (Date.now() - ts < CACHE_TTL && payload?.hero?.length > 0) {
           setData(payload);
           return;
         }
@@ -40,7 +44,7 @@ export function AnimeClient() {
 
     const get = (endpoint: string, mediaType: string = 'tv') =>
       fetch(`https://api.tmdb.org/3/${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${KEY}&language=en-US`, {
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(8000),
       })
         .then(r => r.ok ? r.json() : Promise.reject(r.status))
         .then(j => (j.results || j).map((m: any) => ({ ...m, media_type: mediaType })))
@@ -103,7 +107,9 @@ export function AnimeClient() {
           movies: movies.slice(0, 20),
         };
         setData(payload);
-        try { localStorage.setItem(ANIME_CACHE_KEY, JSON.stringify({ ts: Date.now(), payload })); } catch {}
+        if (payload.hero.length > 0) {
+          try { localStorage.setItem(ANIME_CACHE_KEY, JSON.stringify({ ts: Date.now(), payload })); } catch {}
+        }
       });
     }).catch(() => setError('Failed to load Anime'));
   }, []);
@@ -116,8 +122,17 @@ export function AnimeClient() {
     return <VouxaLoader fullScreen={true} />;
   }
 
+  const spotlightMovie = pickAcclaimedSpotlight(
+    [...data.topRated, ...data.movies, ...data.trending],
+    data.hero[0]?.id,
+    spotlightOffset,
+    600,
+    7.6
+  );
+
   return (
     <div style={{ background: '#080808', minHeight: '100vh', overflowX: 'hidden', position: 'relative' }}>
+      <MobileHomeHeader />
       <HeroSection movies={data.hero} />
 
       <style>{`
@@ -133,71 +148,64 @@ export function AnimeClient() {
           display: none;
         }
         @media (min-width: 1024px) {
-          .desktop-watermark {
-            display: block;
-            position: fixed;
-            top: 75%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 18vw;
-            font-weight: 900;
-            color: transparent;
-            -webkit-text-stroke: 2px rgba(164,16,123,0.05);
-            pointer-events: none;
-            z-index: 0;
-            white-space: nowrap;
-            letter-spacing: -0.02em;
-          }
           .desktop-section-header {
             display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 0 4%;
-            margin-bottom: 24px;
-            margin-top: -32px;
+            flex-direction: column;
+            align-items: flex-start;
+            padding: 0 48px;
+            margin-bottom: 12px;
+            margin-top: -12px;
             position: relative;
             z-index: 10;
           }
-          .desktop-title {
-            font-size: 56px;
-            font-weight: 900;
-            color: #fff;
-            letter-spacing: -0.03em;
+          .desktop-eyebrow {
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.22em;
             text-transform: uppercase;
+            color: #C8A96A;
+            margin-bottom: 6px;
+          }
+          .desktop-title {
+            font-family: var(--font-display), Georgia, serif;
+            font-size: 40px;
+            font-weight: 600;
+            color: #ECE8DD;
+            letter-spacing: -0.025em;
             margin: 0;
           }
           .desktop-title span {
-            color: #A4107B;
+            color: #DF8B93;
+            font-style: italic;
           }
         }
-        @media (max-width: 768px) {
+        @media (max-width: 850px) {
           .anime-content-wrap {
-            padding-bottom: 60px !important;
+            padding-bottom: 48px !important;
           }
           .home-section {
-            margin-top: 32px !important;
+            margin-top: 22px !important;
           }
         }
       `}</style>
 
-      <div className="desktop-watermark">ANIME</div>
-
       <div className="anime-content-wrap">
-        <div style={{ position: 'relative', height: 0, overflow: 'visible' }}>
-          <div style={{ position: 'absolute', top: '-250px', left: '50%', transform: 'translateX(-50%)', width: '1000px', height: '500px', background: 'radial-gradient(50% 50% at 50% 50%, rgba(164,16,123,0.18) 0%, transparent 100%)', pointerEvents: 'none' }} />
-        </div>
-
         <div className="desktop-section-header">
-          <h1 className="desktop-title">Explore <span>Anime</span></h1>
+          <span className="desktop-eyebrow">Japanese Animation</span>
+          <h1 className="desktop-title">Curated <span>Anime</span></h1>
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Trending Anime" movies={data.trending} variant="portrait" />
+          <CategoryRow title="Trending Anime" eyebrow="Current Simulcasts" movies={data.trending} variant="portrait" />
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Top Rated Anime" movies={data.topRated} variant="portrait" />
+          <CategoryRow title="Top Rated Anime" eyebrow="All-Time Greats" movies={data.topRated} variant="portrait" />
         </div>
+
+        {spotlightMovie && (
+          <EditorialSpotlight movie={spotlightMovie} eyebrow="Animated Feature" />
+        )}
 
         <div className="home-section">
           <CategoryRow title="Action Anime" movies={data.action} variant="portrait" />
@@ -216,7 +224,7 @@ export function AnimeClient() {
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Anime Movies" movies={data.movies} variant="portrait" />
+          <CategoryRow title="Anime Movies" eyebrow="Theatrical Features" movies={data.movies} variant="portrait" />
         </div>
 
       </div>

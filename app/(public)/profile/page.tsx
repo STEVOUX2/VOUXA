@@ -1,11 +1,12 @@
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
+import { getActiveViewerContext } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 import { getPreferences, getUserAchievements, getMyReviews } from '@/app/actions/user';
 import { ProfileClient } from './ProfileClient';
 
 export const metadata = {
-  title: 'My Profile | VOUXA',
+  title: 'My Profile',
 };
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -14,8 +15,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     rawTab === 'settings' || rawTab === 'goals' || rawTab === 'reviews' || rawTab === 'preferences'
       ? rawTab
       : 'overview';
-  const session = await auth();
-  if (!session?.user) redirect('/auth/signin');
+  const [session, viewer] = await Promise.all([auth(), getActiveViewerContext()]);
+  if (!session?.user || !viewer) redirect('/auth/signin');
 
   const user = session.user;
   const supabase = await createClient();
@@ -29,7 +30,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   const { data: historyItems } = await supabase
     .from('user_history')
     .select('runtime, last_position, duration, media_type, last_watched_at')
-    .eq('user_id', user.id);
+    .eq('user_id', viewer.ownerId);
 
   let totalWatchMinutes = 0;
   let totalWatchedCount = 0;

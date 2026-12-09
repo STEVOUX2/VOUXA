@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   CircleHelp,
+  Expand,
   FastForward,
   Maximize,
   Minimize,
@@ -19,6 +20,20 @@ import {
 } from 'lucide-react';
 import type { ServerCapabilities } from '@/lib/utils/serverCapabilities';
 import styles from './PlayerToolbar.module.css';
+
+export type VideoFitMode = 'fit' | 'fill' | 'zoom';
+
+const FIT_MODE_LABELS: Record<VideoFitMode, string> = {
+  fit: 'Fit',
+  fill: 'Fill',
+  zoom: 'Zoom',
+};
+
+export function getVideoFitTransform(mode: VideoFitMode): string {
+  if (mode === 'fill') return 'scale(1.16)';
+  if (mode === 'zoom') return 'scale(1.34)';
+  return 'scale(1)';
+}
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 
@@ -61,6 +76,9 @@ type Props = {
   externalSubtitles?: ExternalSubtitleOption[];
   selectedExternalSubIndex?: number;
   onChangeExternalSub?: (index: number) => void;
+  /** Video display framing mode: fit (1x), fill (1.16x), zoom (1.34x) */
+  videoFitMode?: VideoFitMode;
+  onCycleVideoFit?: () => void;
 };
 
 export function PlayerToolbar({
@@ -93,19 +111,44 @@ export function PlayerToolbar({
   externalSubtitles = [],
   selectedExternalSubIndex = -1,
   onChangeExternalSub,
+  videoFitMode = 'fit',
+  onCycleVideoFit,
 }: Props) {
   const selectId = useId();
   const help = useRef<HTMLDetailsElement>(null);
+  const helpSummary = useRef<HTMLElement>(null);
   const serverMenu = useRef<HTMLDivElement>(null);
   const serverTrigger = useRef<HTMLButtonElement>(null);
   const [serverOpen, setServerOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const [helpPos, setHelpPos] = useState<{ top: number; right: number } | null>(null);
 
   const canPlayPause = capabilities ? capabilities.canPlayPause : canRemoteControl;
   const canSeek = capabilities ? capabilities.canSeek : canRemoteControl;
   const canSpeed = capabilities ? capabilities.canSpeed : false;
 
+  const updateFloatingPositions = () => {
+    const srvRect = serverTrigger.current?.getBoundingClientRect();
+    if (srvRect) {
+      setMenuPos({
+        top: Math.round(srvRect.bottom + 8),
+        right: Math.max(10, Math.round(window.innerWidth - srvRect.right)),
+      });
+    }
+    const helpRect = helpSummary.current?.getBoundingClientRect();
+    if (helpRect) {
+      setHelpPos({
+        top: Math.round(helpRect.bottom + 8),
+        right: Math.max(12, Math.round(window.innerWidth - helpRect.right)),
+      });
+    }
+  };
+
   useEffect(() => {
-    if (serverOpen) serverMenu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+    if (serverOpen) {
+      updateFloatingPositions();
+      serverMenu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+    }
   }, [serverOpen]);
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
@@ -119,15 +162,20 @@ export function PlayerToolbar({
       }
     };
     const blur = () => { if (help.current) help.current.open = false; setServerOpen(false); };
+    const resize = () => {
+      if (serverOpen || help.current?.open) updateFloatingPositions();
+    };
     document.addEventListener('pointerdown', dismiss);
     document.addEventListener('keydown', escape);
     window.addEventListener('blur', blur);
+    window.addEventListener('resize', resize);
     return () => {
       document.removeEventListener('pointerdown', dismiss);
       document.removeEventListener('keydown', escape);
       window.removeEventListener('blur', blur);
+      window.removeEventListener('resize', resize);
     };
-  }, []);
+  }, [serverOpen]);
 
   const cycleSpeed = () => {
     if (!onChangeSpeed) return;
@@ -137,7 +185,7 @@ export function PlayerToolbar({
   };
 
   return <header className={styles.toolbar} aria-label="Player controls">
-    <button className={styles.iconButton} onClick={onClose} aria-label="Close player and return to details" title="Back to details"><ArrowLeft size={19} /></button>
+    <button className={`${styles.iconButton} ${styles.backButton}`} onClick={onClose} aria-label="Close player and return to details" title="Back to details"><ArrowLeft size={19} /></button>
     <div className={styles.heading}>
       <h2 title={title}>{title}</h2>
       {episode && <p title={episode}>{episode}</p>}
@@ -215,6 +263,11 @@ export function PlayerToolbar({
       {showExternalSubs && externalSubtitles.length > 0 && onChangeExternalSub && (
         <label className={styles.subPicker} title="Inject custom Vouxa subtitles into VidLink">
           <Subtitles size={14} aria-hidden="true" />
+          <span className={styles.subPickerText}>
+            {selectedExternalSubIndex >= 0
+              ? externalSubtitles[selectedExternalSubIndex]?.label || 'Sub'
+              : 'Subs'}
+          </span>
           <select
             aria-label="Custom subtitle track"
             value={selectedExternalSubIndex}
@@ -261,15 +314,31 @@ export function PlayerToolbar({
           <span className={styles.serverName}>{servers[selectedServer]?.name || 'Unavailable'}</span>
           <ChevronDown size={13} aria-hidden="true" />
         </button>
-        {serverOpen && <div id={selectId} role="menu" aria-label="Playback server" className={styles.serverMenu}>
+        {serverOpen && <div
+          id={selectId}
+          role="menu"
+          aria-label="Playback server"
+          className={styles.serverMenu}
+          style={menuPos ? { position: 'fixed', top: menuPos.top, right: menuPos.right, left: 'auto', transform: 'none' } : undefined}
+        >
           {servers.map((server, index) => <button key={`${server.name}-${index}`} role="menuitemradio" aria-checked={selectedServer === index} tabIndex={-1} onClick={() => { onServerChange(index); setServerOpen(false); serverTrigger.current?.focus(); }}>
             <span>{server.name}</span>{selectedServer === index && <Check size={15} aria-hidden="true" />}
           </button>)}
         </div>}
       </div>
-      <details ref={help} className={styles.help}>
-        <summary className={styles.iconButton} aria-label="Playback help" title="Playback help"><CircleHelp size={18} /></summary>
-        <div className={styles.popover}>
+      <details ref={help} className={styles.help} onToggle={() => { if (help.current?.open) updateFloatingPositions(); }}>
+        <summary ref={helpSummary} className={styles.iconButton} aria-label="Playback help" title="Playback help"><CircleHelp size={18} /></summary>
+        <div
+          className={styles.popover}
+          style={
+            helpPos
+              ? ({
+                  '--help-top': `${helpPos.top}px`,
+                  '--help-right': `${helpPos.right}px`,
+                } as React.CSSProperties)
+              : undefined
+          }
+        >
           <strong>Trouble playing?</strong>
           <p>{warningText || 'Ad Shield blocks popup tabs and redirects.'}</p>
           <p>If any server is not working, not showing, or showing an error like &quot;please disable sandbox&quot;, turn off Shield to Compat (tap &quot;Shield ON&quot; in the toolbar).</p>
@@ -277,10 +346,47 @@ export function PlayerToolbar({
         </div>
       </details>
       <button className={styles.iconButton} onClick={onFullscreen} aria-label="Enter fullscreen" title="Fullscreen"><Maximize size={18} /></button>
+      {onCycleVideoFit && (
+        <button
+          className={`${styles.pillButton} ${videoFitMode !== 'fit' ? styles.pillActive : ''}`}
+          onClick={onCycleVideoFit}
+          aria-label={`Screen mode: ${FIT_MODE_LABELS[videoFitMode]}. Click to switch Fit, Fill, or Zoom.`}
+          title="Switch screen framing (Fit / Fill / Zoom) to remove black bars"
+        >
+          <Expand size={13} aria-hidden="true" />
+          <span>{FIT_MODE_LABELS[videoFitMode]}</span>
+        </button>
+      )}
     </div>
   </header>;
 }
 
-export function ExitPlayerFullscreen({ onExit }: { onExit: () => void }) {
-  return <button className={styles.exit} onClick={onExit} aria-label="Exit fullscreen" title="Exit fullscreen"><Minimize size={17} /><span>Exit fullscreen</span></button>;
+export function ExitPlayerFullscreen({
+  onExit,
+  videoFitMode = 'fit',
+  onCycleVideoFit,
+}: {
+  onExit: () => void;
+  videoFitMode?: VideoFitMode;
+  onCycleVideoFit?: () => void;
+}) {
+  return (
+    <div className={styles.exitGroup}>
+      <button className={styles.exitBtn} onClick={onExit} aria-label="Exit fullscreen" title="Exit fullscreen">
+        <Minimize size={16} />
+        <span>Exit fullscreen</span>
+      </button>
+      {onCycleVideoFit && (
+        <button
+          className={`${styles.exitBtn} ${videoFitMode !== 'fit' ? styles.exitBtnActive : ''}`}
+          onClick={onCycleVideoFit}
+          aria-label={`Screen framing: ${FIT_MODE_LABELS[videoFitMode]}`}
+          title="Switch screen framing (Fit / Fill / Zoom)"
+        >
+          <Expand size={15} />
+          <span>{FIT_MODE_LABELS[videoFitMode]}</span>
+        </button>
+      )}
+    </div>
+  );
 }

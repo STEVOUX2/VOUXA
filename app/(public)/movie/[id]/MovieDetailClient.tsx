@@ -4,17 +4,20 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import actionStyles from '@/components/ui/MediaActions.module.css';
 import { useRouter, useSearchParams } from 'next/navigation';
-import Image from 'next/image';
 import { addToWatchlist, removeFromWatchlist, checkWatchlist, logHistory, toggleFavorite, checkFavorite, createWatchParty } from '@/app/actions/user';
 import { buildCineSrcWatchPartyUrl } from '@/lib/utils/cinesrc';
 import { buildServerEmbedUrl } from '@/lib/utils/embedUrl';
 import { usePlayerShield } from '@/lib/hooks/usePlayerShield';
+import { readLocalContinueWatching, upsertLocalContinueWatching } from '@/lib/utils/continue-watching';
 import { useHeroTrailer } from '@/lib/hooks/useHeroTrailer';
 import { PlayerShieldNotice } from '@/components/ui/PlayerShieldNotice';
-import { PlayerToolbar, ExitPlayerFullscreen, type ExternalSubtitleOption } from '@/components/ui/PlayerToolbar';
+import { PlayerToolbar, ExitPlayerFullscreen, getVideoFitTransform, type ExternalSubtitleOption, type VideoFitMode } from '@/components/ui/PlayerToolbar';
 import { VouxaLoader } from '@/components/ui/VouxaLoader';
 import { AuthModal } from '@/components/ui/AuthModal';
 import { DownloadModal } from '@/components/ui/DownloadModal';
+import { AddToPlaylistModal } from '@/components/ui/AddToPlaylistModal';
+import { CastStrip } from '@/components/ui/CastStrip';
+import { MovieCard } from '@/components/ui/MovieCard';
 import dynamic from 'next/dynamic';
 
 const ReviewSection = dynamic(
@@ -78,6 +81,7 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
   const [watchPartyLoading, setWatchPartyLoading] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const [playlistOpen, setPlaylistOpen] = useState(false);
   const [showAuthMsg, setShowAuthMsg] = useState(false);
   const [showNotification, setShowNotification] = useState<{message: string, type: 'success' | 'error'} | null>(null);
   const [recommendations, setRecommendations] = useState<any[]>(() =>
@@ -92,6 +96,19 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
     toggleMute,
   } = useHeroTrailer(trailerKey, watchMovie);
   const playerIframeRef = useRef<HTMLIFrameElement>(null);
+  const playerOverlayRef = useRef<HTMLDivElement>(null);
+  const [videoFitMode, setVideoFitMode] = useState<VideoFitMode>(() => {
+    if (typeof window === 'undefined') return 'fit';
+    const saved = localStorage.getItem('vouxa_player_fit_mode');
+    return saved === 'fill' || saved === 'zoom' ? saved : 'fit';
+  });
+  const cycleVideoFit = useCallback(() => {
+    setVideoFitMode((prev) => {
+      const next: VideoFitMode = prev === 'fit' ? 'fill' : prev === 'fill' ? 'zoom' : 'fit';
+      try { localStorage.setItem('vouxa_player_fit_mode', next); } catch {}
+      return next;
+    });
+  }, []);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
@@ -148,22 +165,15 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
 
       if (now - lastCwSaveRef.current >= 5000) {
         lastCwSaveRef.current = now;
-        try {
-          const CW_KEY = 'vouxa_continue_watching';
-          const raw = localStorage.getItem(CW_KEY);
-          const list = Array.isArray(raw ? JSON.parse(raw) : null) ? JSON.parse(raw!) : [];
-          const filtered = list.filter((i: any) => !(i.tmdbId === tmdbIdInt && i.mediaType === 'movie'));
-          filtered.push({
-            tmdbId: tmdbIdInt,
-            mediaType: 'movie',
-            title: movie.title,
-            posterPath: movie.poster_path,
-            runtime: exactSec,
-            duration: movie.runtime || (playerDuration > 0 ? Math.round(playerDuration / 60) : 0),
-            watchedAt: now,
-          });
-          localStorage.setItem(CW_KEY, JSON.stringify(filtered));
-        } catch {}
+        upsertLocalContinueWatching({
+          tmdbId: tmdbIdInt,
+          mediaType: 'movie',
+          title: movie.title,
+          posterPath: movie.poster_path,
+          runtime: exactSec,
+          duration: movie.runtime || (playerDuration > 0 ? Math.round(playerDuration / 60) : 0),
+          watchedAt: now,
+        });
       }
 
       if (now - lastRemoteSaveRef.current >= 15000) {
@@ -201,24 +211,24 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
 
   useEffect(() => {
     if (searchParams && searchParams.get('play') === 'true') {
-      setWatchMovie(true);
+      if (currentUserId) {
+        setWatchMovie(true);
+      } else {
+        setShowAuthMsg(true);
+      }
     }
-  }, [searchParams]);
+  }, [searchParams, currentUserId]);
 
   useEffect(() => {
     if (initialStartSeconds > 0) {
       setStartSeconds((prev) => Math.max(prev, initialStartSeconds));
     }
     try {
-      const CW_KEY = 'vouxa_continue_watching';
-      const local = localStorage.getItem(CW_KEY);
-      if (local) {
-        const list = JSON.parse(local);
-        const tmdbIdInt = parseInt(movie?.tmdb_id || idParam);
-        const found = list.find((i: any) => i.tmdbId === tmdbIdInt && i.mediaType === 'movie');
-        if (found && found.runtime > 0) {
-          setStartSeconds(Math.floor(Math.max(found.runtime, initialStartSeconds)));
-        }
+      const list = readLocalContinueWatching();
+      const tmdbIdInt = parseInt(movie?.tmdb_id || idParam);
+      const found = list.find((i: any) => i.tmdbId === tmdbIdInt && i.mediaType === 'movie');
+      if (found && found.runtime > 0) {
+        setStartSeconds(Math.floor(Math.max(found.runtime, initialStartSeconds)));
       }
     } catch (e) {
       console.error(e);
@@ -251,8 +261,9 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
 
   const enterFullscreen = () => {
     setIsVirtualFullscreen(true);
-    if (document.documentElement.requestFullscreen) {
-      document.documentElement.requestFullscreen().then(() => {
+    const targetEl = playerOverlayRef.current || document.documentElement;
+    if (targetEl.requestFullscreen) {
+      targetEl.requestFullscreen().then(() => {
         const orientation: any = screen.orientation;
         if (orientation && orientation.lock) {
           orientation.lock('landscape').catch(() => {});
@@ -357,39 +368,23 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
-    const CW_KEY = 'vouxa_continue_watching';
     const tmdbIdInt = parseInt(movie?.tmdb_id || idParam);
 
     if (watchMovie && movie) {
       document.body.style.overflow = 'hidden';
 
       let currentSeconds = 0;
-      
+
       const saveToLocal = (secondsWatched: number) => {
-        try {
-          const raw = localStorage.getItem(CW_KEY);
-          let list = raw ? JSON.parse(raw) : [];
-          if (!Array.isArray(list)) list = [];
-          
-          const filtered = list.filter((i: any) => !(i.tmdbId === tmdbIdInt && i.mediaType === 'movie'));
-          const prev = list.find((i: any) => i.tmdbId === tmdbIdInt && i.mediaType === 'movie');
-          
-          const newRuntime = (prev?.runtime || 0) + secondsWatched;
-          currentSeconds = newRuntime;
-          
-          filtered.push({
-            tmdbId: tmdbIdInt,
-            mediaType: 'movie',
-            title: movie.title,
-            posterPath: movie.poster_path,
-            runtime: newRuntime,
-            duration: movie.runtime || 0,
-            watchedAt: Date.now()
-          });
-          localStorage.setItem(CW_KEY, JSON.stringify(filtered));
-        } catch (e) {
-          console.error(e);
-        }
+        currentSeconds = upsertLocalContinueWatching({
+          tmdbId: tmdbIdInt,
+          mediaType: 'movie',
+          title: movie.title,
+          posterPath: movie.poster_path,
+          runtime: secondsWatched,
+          duration: movie.runtime || 0,
+          incrementRuntime: true,
+        });
       };
 
       // Initial tracking trigger
@@ -408,10 +403,10 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
         });
       }, 5000);
     } else {
-      document.body.style.overflow = 'auto';
+      document.body.style.overflow = '';
     }
     return () => { 
-      document.body.style.overflow = 'auto'; 
+      document.body.style.overflow = ''; 
       if (interval) clearInterval(interval);
     };
   }, [watchMovie, movie]);
@@ -507,19 +502,19 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
         .player-header { padding: 16px 24px !important; }
       }
       .detail-hero-box { height: 100vh; height: 100dvh; min-height: 540px; }
-      @media (max-width: 767px) {
-        .detail-hero-content { padding: 0 16px 32px 16px !important; }
-        .detail-hero-title { font-size: clamp(2rem, 8vw, 3rem) !important; margin-bottom: 12px !important; }
-        .detail-section { padding: 32px 16px 0 !important; }
-        .detail-reviews { padding: 0 16px calc(108px + env(safe-area-inset-bottom)) !important; }
+      @media (max-width: 850px) {
+        .detail-hero-box { min-height: min(465px, 62dvh) !important; height: auto !important; display: flex !important; align-items: flex-end !important; }
+        .detail-hero-content { position: relative !important; bottom: auto !important; width: 100%; padding: 84px 14px 18px 14px !important; }
+        .detail-hero-title { font-size: clamp(1.65rem, 6.8vw, 2.3rem) !important; margin-bottom: 8px !important; }
+        .detail-section { padding: 22px 14px 0 !important; }
+        .detail-reviews { padding: 22px 14px calc(108px + env(safe-area-inset-bottom)) !important; }
         .detail-cast { grid-template-columns: 1fr !important; }
-        .detail-recs { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)) !important; gap: 12px !important; }
-        .detail-buttons { gap: 8px !important; }
-        .detail-buttons button { min-height: 44px !important; }
-        .detail-back-btn, .detail-mute-btn { top: max(20px, env(safe-area-inset-top)) !important; }
-        .detail-back-btn { left: 16px !important; }
-        .detail-mute-btn { right: 16px !important; }
-        .detail-toast { bottom: calc(96px + env(safe-area-inset-bottom)) !important; left: 16px !important; right: 16px !important; text-align: center; }
+        .detail-recs { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 14px 9px !important; }
+        .detail-buttons { gap: 6px !important; }
+        .detail-back-btn, .detail-mute-btn { top: max(14px, env(safe-area-inset-top)) !important; width: 38px !important; height: 38px !important; }
+        .detail-back-btn { left: 14px !important; }
+        .detail-mute-btn { right: 14px !important; }
+        .detail-toast { bottom: calc(96px + env(safe-area-inset-bottom)) !important; left: 14px !important; right: 14px !important; text-align: center; }
         .player-header { padding: 12px 16px !important; flex-wrap: wrap !important; gap: 12px 0 !important; flex-direction: row !important; background: rgba(10,10,10,0.35) !important; backdrop-filter: blur(24px) !important; -webkit-backdrop-filter: blur(24px) !important; border-bottom: 1px solid rgba(255,255,255,0.08) !important; box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1) !important; }
         .player-header-center { position: static !important; transform: none !important; width: 100% !important; margin-top: 4px !important; order: 3; }
         .player-header-left { flex: 1; min-width: 0; }
@@ -528,7 +523,17 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
     `}</style>
     <div className="detail-layout" style={{ background: '#080808', minHeight: '100dvh', fontFamily: 'Inter, system-ui, sans-serif' }}>
 
-      <div className="detail-hero-box" style={{ position: 'relative', width: '100%', overflow: 'hidden' }}>
+      <div className="detail-hero-box" style={{ position: 'relative', width: '100%', overflow: 'hidden', isolation: 'isolate' }}>
+
+        {backdropUrl && (
+          <div style={{
+            position: 'absolute', inset: 0,
+            zIndex: 0,
+            backgroundImage: `url(${backdropUrl})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center 25%',
+          }} />
+        )}
 
         {trailerKey && trailerEmbedUrl && (
           <div style={{ 
@@ -560,16 +565,6 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
           </div>
         )}
 
-        {backdropUrl && (
-          <div style={{
-            position: 'absolute', inset: 0,
-            zIndex: trailerKey ? -1 : 0,
-            backgroundImage: `url(${backdropUrl})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center 25%',
-          }} />
-        )}
-
         <div style={{ position: 'absolute', inset: 0, zIndex: 1, background: 'linear-gradient(to right, rgba(8,8,8,0.92) 0%, rgba(8,8,8,0.55) 50%, rgba(8,8,8,0.08) 100%)' }} />
         <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '320px', zIndex: 1, background: 'linear-gradient(to top, #080808 0%, transparent 100%)' }} />
         <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '180px', zIndex: 1, background: 'linear-gradient(to bottom, rgba(8,8,8,0.75) 0%, transparent 100%)' }} />
@@ -578,7 +573,7 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
           className="detail-back-btn"
           onClick={() => router.back()}
           style={{
-            position: 'absolute', top: '84px', left: '32px', zIndex: 200,
+            position: 'absolute', top: '104px', left: '32px', zIndex: 200,
             width: '42px', height: '42px', borderRadius: '50%',
             background: 'rgba(8,8,8,0.85)',
             border: '1px solid rgba(255,255,255,0.15)',
@@ -600,7 +595,7 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
             className="detail-mute-btn"
             onClick={toggleMute}
             style={{
-              position: 'absolute', top: '84px', right: '32px', zIndex: 200,
+              position: 'absolute', top: '104px', right: '32px', zIndex: 200,
               width: '42px', height: '42px', borderRadius: '50%',
               background: 'rgba(8,8,8,0.85)',
               border: `1px solid ${muted ? 'rgba(255,255,255,0.15)' : 'rgba(123,16,22,0.6)'}`,
@@ -634,24 +629,29 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
           padding: '0 64px 52px 64px',
         }}>
           <h1 className="detail-hero-title" style={{
-            fontFamily: 'Inter, system-ui, sans-serif',
-            fontWeight: 800, fontSize: '4.5rem',
-            lineHeight: 1.0, letterSpacing: '-0.03em',
-            textTransform: 'uppercase', color: '#F2F2F0',
+            fontFamily: 'var(--font-display), Georgia, serif',
+            fontWeight: 700, fontSize: '4.25rem',
+            lineHeight: 0.98, letterSpacing: '-0.025em',
+            color: '#ECE8DD',
             margin: '0 0 18px 0',
             textShadow: '0 4px 40px rgba(0,0,0,0.7)',
-            maxWidth: '680px',
+            maxWidth: '720px',
           }}>
             {movie.title}
           </h1>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px', flexWrap: 'wrap' }}>
-            <span style={{ color: '#B1222E', fontWeight: 700, fontSize: '14px' }}>★ {movie.vote_average ? movie.vote_average.toFixed(1) : '0.0'}</span>
-            {year && <><span style={{ color: '#4E4E4E' }}>·</span><span style={{ color: '#B9B9B9', fontSize: '14px' }}>{year}</span></>}
-            {runtime && <><span style={{ color: '#4E4E4E' }}>·</span><span style={{ color: '#B9B9B9', fontSize: '14px' }}>{runtime}</span></>}
-            {genres.slice(0, 3).map((g: string, i: number) => (
-              <span key={g} style={{ color: '#B9B9B9', fontSize: '14px' }}>
-                <span style={{ color: '#4E4E4E', marginRight: '10px' }}>·</span>{g}
+            {Number(movie.vote_average) > 0 && (
+              <>
+                <span style={{ color: '#C8A96A', fontWeight: 600, fontSize: '14px' }}>★ {Number(movie.vote_average).toFixed(1)}</span>
+                <span style={{ color: '#5A5651' }}>·</span>
+              </>
+            )}
+            {year && <span style={{ color: '#D8CFBE', fontSize: '14px', fontWeight: 500 }}>{year}</span>}
+            {runtime && <><span style={{ color: '#5A5651' }}>·</span><span style={{ color: '#9E9890', fontSize: '14px' }}>{runtime}</span></>}
+            {genres.slice(0, 3).map((g: string) => (
+              <span key={g} style={{ color: '#9E9890', fontSize: '14px' }}>
+                <span style={{ color: '#5A5651', marginRight: '10px' }}>·</span>{g}
               </span>
             ))}
           </div>
@@ -783,15 +783,42 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
               <span className={actionStyles.name} aria-hidden="true">{watchPartyLoading ? 'Creating...' : 'Watch Party'}</span>
             </button></span>
 
+            {/* Save to Playlist Button */}
+            <span className={actionStyles.slot}><button
+              className={actionStyles.icon}
+              aria-label="Save to Playlist"
+              onClick={() => {
+                if (!currentUserId) { setAuthOpen(true); return; }
+                setPlaylistOpen(true);
+              }}
+              style={{
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0,
+                background: 'rgba(15,15,15,0.85)', border: '1px solid rgba(255,255,255,0.14)',
+                color: '#B9B9B9', fontWeight: 500, fontSize: '13px',
+                cursor: 'pointer', backdropFilter: 'blur(8px)', whiteSpace: 'nowrap',
+              }}
+              onMouseEnter={e => { e.currentTarget.style.color='#F2F2F0'; e.currentTarget.style.borderColor='rgba(255,255,255,0.25)'; }}
+              onMouseLeave={e => { e.currentTarget.style.color='#B9B9B9'; e.currentTarget.style.borderColor='rgba(255,255,255,0.14)'; }}
+              title="Save to Playlist"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M11 12H3"/><path d="M16 6H3"/><path d="M16 18H3"/><path d="M18 9v6"/><path d="M21 12h-6"/>
+              </svg>
+              <span className={actionStyles.name} aria-hidden="true">Playlist</span>
+            </button></span>
+
 
           </div>
         </div>
       </div>
       {watchMovie && (
-        <div style={{
-          position: 'fixed', inset: 0, zIndex: 9999, background: '#080808',
-          display: 'flex', flexDirection: 'column'
-        }}>
+        <div
+          ref={playerOverlayRef}
+          style={{
+            position: 'fixed', inset: 0, width: '100vw', height: '100dvh', zIndex: 9999, background: '#000',
+            display: 'flex', flexDirection: 'column', overflow: 'hidden',
+          }}
+        >
           {!isVirtualFullscreen && <PlayerToolbar
             title={movie.title}
             servers={initialServers} selectedServer={selectedServerIndex}
@@ -805,12 +832,20 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
             externalSubtitles={externalSubOptions}
             selectedExternalSubIndex={selectedExternalSubIndex}
             onChangeExternalSub={setSelectedExternalSubIndex}
+            videoFitMode={videoFitMode}
+            onCycleVideoFit={cycleVideoFit}
           />}
           {!isVirtualFullscreen && (
             <PlayerShieldNotice message={redirectNotice} onEnableShield={toggleShield} onDismiss={dismissRedirectNotice} />
           )}
-          <div style={{ flex: 1, minHeight: 0, backgroundColor: '#000', width: '100%', position: 'relative' }}>
-            {isVirtualFullscreen && <ExitPlayerFullscreen onExit={exitFullscreen} />}
+          <div style={{ flex: 1, minHeight: 0, backgroundColor: '#000', width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
+            {isVirtualFullscreen && (
+              <ExitPlayerFullscreen
+                onExit={exitFullscreen}
+                videoFitMode={videoFitMode}
+                onCycleVideoFit={cycleVideoFit}
+              />
+            )}
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 0 }}>
               <div style={{ width: '40px', height: '40px', borderRadius: '50%', border: '2px solid rgba(123,16,22,0.2)', borderTop: '2px solid #7B1016', animation: 'spin 1s linear infinite' }} />
             </div>
@@ -825,75 +860,41 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
               allowFullScreen={true}
               allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
               {...playerIframeProps}
-              style={{ border: 'none', position: 'relative', zIndex: 1 }}
+              style={{
+                border: 'none',
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                zIndex: 1,
+                transform: getVideoFitTransform(videoFitMode),
+                transformOrigin: 'center center',
+                transition: 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
             />
           </div>
         </div>
       )}
 
       {cast.length > 0 && (
-        <section className="detail-section" style={{ padding: '56px 64px 0' }}>
-          <details className={actionStyles.castMenu} key={movie.id}>
-            <summary><span>Actors</span><span className={actionStyles.castCount}>{cast.length}</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></summary>
-          <div className="detail-cast" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
-            {cast.map((member: any) => (
-              <div key={member.id} style={{
-                display: 'flex', alignItems: 'center', gap: '14px',
-                background: '#111111', border: '1px solid rgba(255,255,255,0.05)',
-                borderRadius: '12px', padding: '12px 16px',
-                transition: 'background 0.25s, border-color 0.25s', cursor: 'default',
-              }}
-                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background='#161616'; (e.currentTarget as HTMLElement).style.borderColor='rgba(255,255,255,0.09)'; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background='#111111'; (e.currentTarget as HTMLElement).style.borderColor='rgba(255,255,255,0.05)'; }}
-              >
-                <div style={{ width: '44px', height: '44px', borderRadius: '50%', flexShrink: 0, overflow: 'hidden', background: '#1C1C1C', border: '1px solid rgba(255,255,255,0.07)' }}>
-                  {member.profile_path ? (
-                    <Image src={`https://image.tmdb.org/t/p/w185${member.profile_path}`} alt={member.name} width={185} height={185} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top' }} />
-                  ) : (
-                    <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="1.5">
-                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
-                      </svg>
-                    </div>
-                  )}
-                </div>
-                <div style={{ overflow: 'hidden' }}>
-                  <div style={{ fontWeight: 600, fontSize: '13px', color: '#F2F2F0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{member.name}</div>
-                  <div style={{ fontWeight: 400, fontSize: '12px', color: '#7B1016', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{member.character}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-          </details>
+        <section className="detail-section" style={{ padding: '52px 64px 0' }}>
+          <CastStrip cast={cast} />
         </section>
       )}
 
 
-      {/* ════════ AI RECOMMENDATIONS ════════ */}
+      {/* Editorial Recommendations */}
       {recommendations.length > 0 && (
-        <section className="detail-section" style={{ padding: '56px 64px 48px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-            <div style={{ width: '3px', height: '20px', background: 'linear-gradient(180deg,#7B1016,#5D0F14)', borderRadius: '999px' }} />
-            <h2 style={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: '18px', color: '#F2F2F0', margin: 0 }}>You May Like</h2>
+        <section className="detail-section" style={{ padding: '52px 64px 48px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '22px', paddingBottom: '10px', borderBottom: '1px solid rgba(236,232,221,0.08)' }}>
+            <span style={{ fontSize: '10px', fontWeight: 600, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#8E8882' }}>Companion Viewing</span>
+            <h2 style={{ fontFamily: 'var(--font-display), Georgia, serif', fontWeight: 600, fontSize: 'clamp(1.25rem, 2.2vw, 1.55rem)', color: '#ECE8DD', margin: 0, letterSpacing: '-0.02em' }}>You May Like</h2>
           </div>
-          <div className="detail-recs" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '16px' }}>
-            {recommendations.map((m: any) => {
-              const img = m.poster_path ? `https://image.tmdb.org/t/p/w342${m.poster_path}` : '';
-              return (
-                <a key={m.id} href={`/movie/${m.id}`} style={{ textDecoration: 'none', display: 'block' }}>
-                  <div style={{ borderRadius: '10px', overflow: 'hidden', background: '#171717', border: '1px solid rgba(255,255,255,0.05)', transition: 'transform 0.2s, box-shadow 0.2s' }}
-                    onMouseEnter={e => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-4px)'; (e.currentTarget as HTMLElement).style.boxShadow = '0 12px 32px rgba(0,0,0,0.5)'; }}
-                    onMouseLeave={e => { (e.currentTarget as HTMLElement).style.transform = 'none'; (e.currentTarget as HTMLElement).style.boxShadow = 'none'; }}
-                  >
-                    {img ? <Image src={img} alt={m.title} width={342} height={513} style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', display: 'block' }} /> : <div style={{ width: '100%', aspectRatio: '2/3', background: '#222', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#4E4E4E' }}>🎬</div>}
-                    <div style={{ padding: '10px 12px' }}>
-                      <p style={{ color: '#F2F2F0', fontSize: '13px', fontWeight: 600, margin: '0 0 4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.title}</p>
-                      <p style={{ color: '#ff6b6b', fontSize: '11px', margin: 0 }}>★ {m.vote_average?.toFixed(1)}</p>
-                    </div>
-                  </div>
-                </a>
-              );
-            })}
+          <div className="detail-recs" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '20px 16px' }}>
+            {recommendations.map((m: any, idx: number) => (
+              <MovieCard key={m.id} movie={{ ...m, media_type: 'movie' }} index={idx % 12} variant="portrait" gridMode={true} />
+            ))}
           </div>
         </section>
       )}
@@ -929,6 +930,19 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
         }}
       />
       <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
+      {movie && Number.isInteger(tmdbId) && tmdbId > 0 && (
+        <AddToPlaylistModal
+          isOpen={playlistOpen}
+          onClose={() => setPlaylistOpen(false)}
+          item={{
+            id: tmdbId,
+            mediaType: 'movie',
+            title: movie.title || 'Untitled',
+            posterPath: movie.poster_path || null,
+          }}
+          onNotify={showToast}
+        />
+      )}
 
       {showAuthMsg && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 99999, background: 'rgba(8,8,8,0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

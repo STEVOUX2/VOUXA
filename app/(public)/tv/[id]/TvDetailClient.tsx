@@ -6,13 +6,17 @@ import actionStyles from '@/components/ui/MediaActions.module.css';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MovieCard } from '@/components/ui/MovieCard';
 import Image from 'next/image';
-import { PlayerToolbar, ExitPlayerFullscreen } from '@/components/ui/PlayerToolbar';
+import { PlayerToolbar, ExitPlayerFullscreen, getVideoFitTransform, type VideoFitMode } from '@/components/ui/PlayerToolbar';
 import { PlayerShieldNotice } from '@/components/ui/PlayerShieldNotice';
 import { VouxaLoader } from '@/components/ui/VouxaLoader';
 import { usePlayerShield } from '@/lib/hooks/usePlayerShield';
+import { readLocalContinueWatching, upsertLocalContinueWatching } from '@/lib/utils/continue-watching';
 import { useHeroTrailer } from '@/lib/hooks/useHeroTrailer';
 import { AuthModal } from '@/components/ui/AuthModal';
 import { DownloadModal } from '@/components/ui/DownloadModal';
+import { AddToPlaylistModal } from '@/components/ui/AddToPlaylistModal';
+import { ReviewSection } from '@/components/ui/ReviewSection';
+import { CastStrip } from '@/components/ui/CastStrip';
 import { addToWatchlist, removeFromWatchlist, checkWatchlist, toggleFavorite, checkFavorite, logHistory, createWatchParty } from '@/app/actions/user';
 import { buildCineSrcWatchPartyUrl } from '@/lib/utils/cinesrc';
 import { buildServerEmbedUrl } from '@/lib/utils/embedUrl';
@@ -28,7 +32,7 @@ function pickTvTrailer(videosData: any): string | null {
   return pick?.key || null;
 }
 
-export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = [], currentUserId, initialServers = [], animeMapping = null, warningText, preferences, initialStartSeconds = 0 }: { idParam: string, initialTv?: any, initialEpisodes?: any[], currentUserId?: string, initialServers?: any[], animeMapping?: AnimeMalMapping | null, warningText?: string, preferences?: any, initialStartSeconds?: number }) {
+export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = [], currentUserId, viewerId, initialReviews = [], initialServers = [], animeMapping = null, warningText, preferences, initialStartSeconds = 0 }: { idParam: string, initialTv?: any, initialEpisodes?: any[], currentUserId?: string, viewerId?: string, initialReviews?: any[], initialServers?: any[], animeMapping?: AnimeMalMapping | null, warningText?: string, preferences?: any, initialStartSeconds?: number }) {
   const router = useRouter();
   const initialValidSeasons = (initialTv?.seasons || []).filter((s: any) => s.season_number > 0);
   const defaultSeason = initialValidSeasons[0]?.season_number ?? 1;
@@ -39,6 +43,19 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
   
   const [trailerKey, setTrailerKey] = useState<string | null>(() => pickTvTrailer(initialTv?.videos));
   const playerIframeRef = useRef<HTMLIFrameElement>(null);
+  const playerOverlayRef = useRef<HTMLDivElement>(null);
+  const [videoFitMode, setVideoFitMode] = useState<VideoFitMode>(() => {
+    if (typeof window === 'undefined') return 'fit';
+    const saved = localStorage.getItem('vouxa_player_fit_mode');
+    return saved === 'fill' || saved === 'zoom' ? saved : 'fit';
+  });
+  const cycleVideoFit = useCallback(() => {
+    setVideoFitMode((prev) => {
+      const next: VideoFitMode = prev === 'fit' ? 'fill' : prev === 'fill' ? 'zoom' : 'fit';
+      try { localStorage.setItem('vouxa_player_fit_mode', next); } catch {}
+      return next;
+    });
+  }, []);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
@@ -83,39 +100,54 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
     return null;
   }, []);
 
+  const watchedStorageKey = tv?.id ? `vouxa_watched_tv_${viewerId || currentUserId || 'guest'}_${tv.id}` : null;
+
   const openEpisode = useCallback((s: number, e: number, name: string, reloadIframe = true) => {
     setUpNext(null);
     setWatchEpisode({ s, e, name });
     if (reloadIframe) {
       hasPlayerProgressRef.current = false;
+      try {
+        const list = readLocalContinueWatching();
+        const found = list.find((i: any) => i.tmdbId === Number(tv?.id) && i.mediaType === 'tv');
+        if (found && found.season === s && found.episode === e && found.runtime > 0) {
+          setStartSeconds(Math.floor(found.runtime));
+        } else {
+          setStartSeconds(0);
+        }
+      } catch {
+        setStartSeconds(0);
+      }
       setEmbedEpisode({ s, e });
     }
-  }, []);
+  }, [tv?.id]);
 
   const markEpisodeWatched = useCallback(
     (s: number, e: number) => {
-      if (!tv?.id) return;
+      if (!watchedStorageKey) return;
       const key = `s${s}e${e}`;
       setWatchedEpisodes((prev) => {
         if (prev[key]) return prev;
         const next = { ...prev, [key]: true };
         try {
-          localStorage.setItem(`vouxa_watched_tv_${tv.id}`, JSON.stringify(next));
+          localStorage.setItem(watchedStorageKey, JSON.stringify(next));
         } catch {}
         return next;
       });
     },
-    [tv?.id]
+    [watchedStorageKey]
   );
 
-  // Hydrate locally tracked watched episodes for this series.
+  // Hydrate locally tracked watched episodes for this series & active viewer profile.
   useEffect(() => {
-    if (!tv?.id) return;
+    if (!watchedStorageKey) return;
     try {
-      const raw = localStorage.getItem(`vouxa_watched_tv_${tv.id}`);
-      if (raw) setWatchedEpisodes(JSON.parse(raw));
-    } catch {}
-  }, [tv?.id]);
+      const raw = localStorage.getItem(watchedStorageKey);
+      setWatchedEpisodes(raw ? JSON.parse(raw) : {});
+    } catch {
+      setWatchedEpisodes({});
+    }
+  }, [watchedStorageKey]);
 
   const activeServer = initialServers[selectedServerIndex];
   const playerEmbedUrl = useMemo(() => {
@@ -172,24 +204,17 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
 
       if (now - lastCwSaveRef.current >= 5000) {
         lastCwSaveRef.current = now;
-        try {
-          const CW_KEY = 'vouxa_continue_watching';
-          const raw = localStorage.getItem(CW_KEY);
-          const list = Array.isArray(raw ? JSON.parse(raw) : null) ? JSON.parse(raw!) : [];
-          const filtered = list.filter((i: any) => !(i.tmdbId === tmdbIdInt && i.mediaType === 'tv'));
-          filtered.push({
-            tmdbId: tmdbIdInt,
-            mediaType: 'tv',
-            title: tv.name,
-            posterPath: tv.poster_path,
-            runtime: exactSec,
-            duration: tv.episode_run_time?.[0] || (playerDuration > 0 ? Math.round(playerDuration / 60) : 45),
-            season: watchEpisode.s,
-            episode: watchEpisode.e,
-            watchedAt: now,
-          });
-          localStorage.setItem(CW_KEY, JSON.stringify(filtered));
-        } catch {}
+        upsertLocalContinueWatching({
+          tmdbId: tmdbIdInt,
+          mediaType: 'tv',
+          title: tv.name,
+          posterPath: tv.poster_path,
+          runtime: exactSec,
+          duration: tv.episode_run_time?.[0] || (playerDuration > 0 ? Math.round(playerDuration / 60) : 45),
+          season: watchEpisode.s,
+          episode: watchEpisode.e,
+          watchedAt: now,
+        });
       }
 
       if (now - lastRemoteSaveRef.current >= 15000) {
@@ -275,21 +300,23 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
 
   useEffect(() => {
     if (searchParams && searchParams.get('play') === 'true') {
+      if (!currentUserId) {
+        setShowAuthMsg(true);
+        return;
+      }
       const s = parseInt(searchParams.get('s') || '1');
       const e = parseInt(searchParams.get('e') || '1');
       openEpisode(s, e, `Season ${s} Episode ${e}`, true);
     }
-  }, [searchParams, openEpisode]);
+  }, [searchParams, openEpisode, currentUserId]);
 
   useEffect(() => {
     if (initialStartSeconds > 0) {
       setStartSeconds((prev) => Math.max(prev, initialStartSeconds));
     }
     try {
-      const CW_KEY = 'vouxa_continue_watching';
-      const local = localStorage.getItem(CW_KEY);
-      if (local && tv) {
-        const list = JSON.parse(local);
+      const list = readLocalContinueWatching();
+      if (tv) {
         const tmdbIdInt = parseInt(tv.id);
         const found = list.find((i: any) => i.tmdbId === tmdbIdInt && i.mediaType === 'tv');
         if (found && found.runtime > 0) {
@@ -327,8 +354,9 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
 
   const enterFullscreen = () => {
     setIsVirtualFullscreen(true);
-    if (document.documentElement.requestFullscreen) {
-      document.documentElement.requestFullscreen().then(() => {
+    const targetEl = playerOverlayRef.current || document.documentElement;
+    if (targetEl.requestFullscreen) {
+      targetEl.requestFullscreen().then(() => {
         const orientation: any = screen.orientation;
         if (orientation && orientation.lock) {
           orientation.lock('landscape').catch(() => {});
@@ -356,6 +384,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
   const [favoriteLoading, setFavoriteLoading] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const [playlistOpen, setPlaylistOpen] = useState(false);
   const [showAuthMsg, setShowAuthMsg] = useState(false);
 
   const tmdbId = Number(tv?.id) || parseInt(idParam, 10);
@@ -482,31 +511,17 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
       let currentSeconds = 0;
       
       const saveToLocal = (secondsWatched: number) => {
-        try {
-          const CW_KEY = 'vouxa_continue_watching';
-          const local = localStorage.getItem(CW_KEY);
-          let list = local ? JSON.parse(local) : [];
-          if (!Array.isArray(list)) list = [];
-          
-          const filtered = list.filter((i: any) => !(i.tmdbId === tmdbIdInt && i.mediaType === 'tv'));
-          const prev = list.find((i: any) => i.tmdbId === tmdbIdInt && i.mediaType === 'tv');
-          
-          const newRuntime = (prev?.runtime || 0) + secondsWatched;
-          currentSeconds = newRuntime;
-          
-          filtered.push({
-            tmdbId: tmdbIdInt,
-            mediaType: 'tv',
-            title: tv.name,
-            posterPath: tv.poster_path,
-            runtime: newRuntime,
-            duration: tv.episode_run_time?.[0] || 45,
-            watchedAt: Date.now()
-          });
-          localStorage.setItem(CW_KEY, JSON.stringify(filtered));
-        } catch (e) {
-          console.error(e);
-        }
+        currentSeconds = upsertLocalContinueWatching({
+          tmdbId: tmdbIdInt,
+          mediaType: 'tv',
+          title: tv.name,
+          posterPath: tv.poster_path,
+          runtime: secondsWatched,
+          duration: tv.episode_run_time?.[0] || 45,
+          season: watchEpisode.s,
+          episode: watchEpisode.e,
+          incrementRuntime: true,
+        });
       };
 
       // Initial tracking trigger
@@ -525,13 +540,13 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
         });
       }, 5000);
     } else {
-      document.body.style.overflow = 'auto';
+      document.body.style.overflow = '';
     }
     return () => { 
-      document.body.style.overflow = 'auto'; 
+      document.body.style.overflow = ''; 
       if (interval) clearInterval(interval);
     };
-  }, [watchEpisode, tv]);
+  }, [watchEpisode?.s, watchEpisode?.e, tv]);
 
   useEffect(() => {
     if (initialTv) return;
@@ -630,20 +645,23 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
         .detail-cast { grid-template-columns: 1fr !important; }
         .player-header { padding: 16px 24px !important; }
       }
-      @media (max-width: 767px) {
-        .detail-hero-content { bottom: 24px !important; left: 16px !important; right: 16px !important; }
-        .detail-hero-title { font-size: clamp(2rem, 8vw, 3rem) !important; margin-bottom: 12px !important; }
-        .detail-main-content { padding: 32px 16px calc(108px + env(safe-area-inset-bottom)) 16px !important; }
-        .detail-buttons { gap: 8px !important; }
-        .detail-buttons button, .detail-buttons > div { min-height: 44px !important; }
-        .detail-back-btn, .detail-mute-btn { top: max(20px, env(safe-area-inset-top)) !important; }
-        .detail-back-btn { left: 16px !important; }
-        .detail-mute-btn { right: 16px !important; }
-        .detail-toast { bottom: calc(96px + env(safe-area-inset-bottom)) !important; left: 16px !important; right: 16px !important; text-align: center; }
-        .tv-upnext-card { left: 16px !important; right: 16px !important; bottom: max(16px, env(safe-area-inset-bottom)) !important; max-width: none !important; }
+      @media (max-width: 850px) {
+        .detail-hero-box { min-height: min(465px, 62dvh) !important; height: auto !important; display: flex !important; align-items: flex-end !important; }
+        .detail-hero-content { bottom: auto !important; position: relative !important; margin-top: 0 !important; left: 0 !important; right: 0 !important; width: 100%; padding: 84px 14px 18px 14px !important; }
+        .detail-hero-title { font-size: clamp(1.65rem, 6.8vw, 2.3rem) !important; margin-bottom: 8px !important; }
+        .detail-main-content { padding: 22px 14px calc(108px + env(safe-area-inset-bottom)) 14px !important; }
+        .detail-buttons { gap: 6px !important; }
+        .detail-meta-pill { display: none !important; }
+        .detail-back-btn, .detail-mute-btn { top: max(14px, env(safe-area-inset-top)) !important; width: 38px !important; height: 38px !important; }
+        .detail-back-btn { left: 14px !important; }
+        .detail-mute-btn { right: 14px !important; }
+        .detail-toast { bottom: calc(96px + env(safe-area-inset-bottom)) !important; left: 14px !important; right: 14px !important; text-align: center; }
+        .tv-upnext-card { left: 14px !important; right: 14px !important; bottom: max(16px, env(safe-area-inset-bottom)) !important; max-width: none !important; }
         .episode-item { flex-direction: column !important; align-items: flex-start !important; gap: 12px !important; }
         .episode-item > div:first-child { width: 100% !important; height: auto !important; aspect-ratio: 16/9; }
-        .detail-recs { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)) !important; gap: 12px !important; }
+        .episode-item > div:nth-child(2) { width: 100% !important; min-width: 0 !important; }
+        .episode-chevron { display: none !important; }
+        .detail-recs { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 14px 9px !important; }
         .player-header { padding: 16px !important; flex-wrap: wrap !important; gap: 12px 0 !important; flex-direction: row !important; background: rgba(10,10,10,0.35) !important; backdrop-filter: blur(24px) !important; -webkit-backdrop-filter: blur(24px) !important; border-bottom: 1px solid rgba(255,255,255,0.08) !important; box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1) !important; }
         .player-header-center { position: static !important; transform: none !important; width: 100% !important; margin-top: 4px !important; order: 3; }
         .player-header-left { flex: 1; min-width: 0; }
@@ -656,7 +674,10 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
       
       {/* ── EPISODE PLAYER MODAL ── */}
       {watchEpisode && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: '#080808', display: 'flex', flexDirection: 'column' }}>
+        <div
+          ref={playerOverlayRef}
+          style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', zIndex: 9999, background: '#000', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+        >
           {!isVirtualFullscreen && <PlayerToolbar
             title={tv.name} episode={`S${watchEpisode.s} · E${watchEpisode.e} — ${watchEpisode.name}`}
             servers={initialServers} selectedServer={selectedServerIndex}
@@ -672,13 +693,21 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
             showAutoSkip={capabilities.supportsAutoSkip}
             autoSkip={cinesrcAutoSkip}
             onToggleAutoSkip={() => setCinesrcAutoSkip((prev) => !prev)}
+            videoFitMode={videoFitMode}
+            onCycleVideoFit={cycleVideoFit}
           />}
           {!isVirtualFullscreen && (
             <PlayerShieldNotice message={redirectNotice} onEnableShield={toggleShield} onDismiss={dismissRedirectNotice} />
           )}
-          <div style={{ flex: 1, minHeight: 0, backgroundColor: '#000', width: '100%', position: 'relative' }}>
+          <div style={{ flex: 1, minHeight: 0, backgroundColor: '#000', width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
             {/* Virtual Fullscreen Exit Button */}
-            {isVirtualFullscreen && <ExitPlayerFullscreen onExit={exitFullscreen} />}
+            {isVirtualFullscreen && (
+              <ExitPlayerFullscreen
+                onExit={exitFullscreen}
+                videoFitMode={videoFitMode}
+                onCycleVideoFit={cycleVideoFit}
+              />
+            )}
 
             {/* Server loading pulse */}
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 0 }}>
@@ -695,7 +724,18 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
               allowFullScreen={true}
               allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
               {...playerIframeProps}
-              style={{ border: 'none', position: 'relative', zIndex: 1 }}
+              style={{
+                border: 'none',
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                zIndex: 1,
+                transform: getVideoFitTransform(videoFitMode),
+                transformOrigin: 'center center',
+                transition: 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
             />
             {upNext && (
               <div
@@ -764,13 +804,21 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
       )}
 
       {/* ── HERO SECTION ── */}
-      <div className="detail-hero-box" style={{ position: 'relative', width: '100%', overflow: 'hidden', backgroundColor: '#080808' }}>
+      <div className="detail-hero-box" style={{ position: 'relative', width: '100%', overflow: 'hidden', isolation: 'isolate', backgroundColor: '#080808' }}>
         
+        {/* Fallback backdrop */}
+        {backdropUrl && (
+          <div style={{
+            position: 'absolute', inset: 0, zIndex: 0,
+            backgroundImage: `url(${backdropUrl})`, backgroundSize: 'cover', backgroundPosition: 'center 25%',
+          }} />
+        )}
+
         {/* YouTube Trailer Background */}
         {trailerKey && trailerEmbedUrl && (
           <div style={{
             position: 'absolute', top: 0, left: 0, width: '100%', height: '100%',
-            overflow: 'hidden', zIndex: 0,
+            overflow: 'hidden', zIndex: 0, background: '#000',
             opacity: showTrailer ? 1 : 0, transition: 'opacity 1s ease-in-out',
             pointerEvents: 'none',
           }}>
@@ -792,14 +840,6 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
           </div>
         )}
 
-        {/* Fallback backdrop */}
-        {backdropUrl && (
-          <div style={{
-            position: 'absolute', inset: 0, zIndex: trailerKey ? -1 : 0,
-            backgroundImage: `url(${backdropUrl})`, backgroundSize: 'cover', backgroundPosition: 'center 25%',
-          }} />
-        )}
-
         {/* Overlays */}
         <div style={{ position: 'absolute', inset: 0, zIndex: 1, background: 'linear-gradient(to right, rgba(8,8,8,0.95) 0%, rgba(8,8,8,0.4) 60%, rgba(8,8,8,0.1) 100%)' }} />
         <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '320px', zIndex: 1, background: 'linear-gradient(to top, #080808 0%, transparent 100%)' }} />
@@ -810,7 +850,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
           className="detail-back-btn"
           onClick={() => router.back()}
           style={{
-            position: 'absolute', top: '84px', left: '32px', zIndex: 200,
+            position: 'absolute', top: '104px', left: '32px', zIndex: 200,
             width: '42px', height: '42px', borderRadius: '50%', background: 'rgba(8,8,8,0.85)',
             border: '1px solid rgba(255,255,255,0.15)', backdropFilter: 'blur(12px)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -827,7 +867,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
             className="detail-mute-btn"
             onClick={toggleMute}
             style={{
-              position: 'absolute', top: '84px', right: '32px', zIndex: 200,
+              position: 'absolute', top: '104px', right: '32px', zIndex: 200,
               width: '42px', height: '42px', borderRadius: '50%', background: 'rgba(8,8,8,0.85)',
               border: `1px solid ${muted ? 'rgba(255,255,255,0.15)' : 'rgba(123,16,22,0.6)'}`,
               backdropFilter: 'blur(12px)', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -855,17 +895,21 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
               <Image src={logoUrl} alt={tv.name} width={400} height={150} priority style={{ width: '100%', height: 'auto', filter: 'drop-shadow(0 10px 20px rgba(0,0,0,0.5))' }} />
             </div>
           ) : (
-            <h1 className="detail-hero-title" style={{ fontWeight: 800, fontSize: '4rem', color: '#F2F2F0', margin: '0 0 24px 0', textShadow: '0 4px 40px rgba(0,0,0,0.7)', maxWidth: '680px' }}>
+            <h1 className="detail-hero-title" style={{ fontFamily: 'var(--font-display), Georgia, serif', fontWeight: 700, fontSize: '3.85rem', lineHeight: 1.0, letterSpacing: '-0.025em', color: '#ECE8DD', margin: '0 0 22px 0', textShadow: '0 4px 40px rgba(0,0,0,0.7)', maxWidth: '680px' }}>
               {tv.name}
             </h1>
           )}
 
           <div className={`detail-buttons ${actionStyles.actions}`} style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            {/* Play Button - defaults S1 E1 */}
+            {/* Play Button - defaults to first episode or S{selectedSeason} E1 */}
             <button className={actionStyles.play}
               onClick={() => {
-                const ep1 = episodes.find(e => e.episode_number === 1);
-                if (ep1) handlePlay(1, ep1.name, ep1.runtime || 45);
+                const ep = episodes.find(e => e.episode_number === 1) || episodes[0];
+                if (ep) {
+                  handlePlay(ep.episode_number, ep.name, ep.runtime || tv.episode_run_time?.[0] || 45);
+                } else {
+                  handlePlay(1, `Season ${selectedSeason} Episode 1`, tv.episode_run_time?.[0] || 45);
+                }
               }}
               style={{
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
@@ -982,13 +1026,37 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
               <span className={actionStyles.name} aria-hidden="true">Download</span>
             </button></span>
 
+            {/* Save to Playlist Button */}
+            <span className={actionStyles.slot}><button
+              className={actionStyles.icon}
+              aria-label="Save to Playlist"
+              onClick={() => {
+                if (!currentUserId) { setAuthOpen(true); return; }
+                setPlaylistOpen(true);
+              }}
+              style={{
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 0,
+                background: 'rgba(15,15,15,0.85)', border: '1px solid rgba(255,255,255,0.14)',
+                color: '#B9B9B9', fontWeight: 500, fontSize: '13px',
+                cursor: 'pointer', backdropFilter: 'blur(8px)', whiteSpace: 'nowrap',
+              }}
+              onMouseEnter={e => { e.currentTarget.style.color='#F2F2F0'; e.currentTarget.style.borderColor='rgba(255,255,255,0.25)'; }}
+              onMouseLeave={e => { e.currentTarget.style.color='#B9B9B9'; e.currentTarget.style.borderColor='rgba(255,255,255,0.14)'; }}
+              title="Save to Playlist"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M11 12H3"/><path d="M16 6H3"/><path d="M16 18H3"/><path d="M18 9v6"/><path d="M21 12h-6"/>
+              </svg>
+              <span className={actionStyles.name} aria-hidden="true">Playlist</span>
+            </button></span>
+
             {/* Episode Tag */}
-            <div style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', height: '42px', padding: '0 20px', borderRadius: '999px', fontSize: '13px', fontWeight: 600, color: '#ECE8DD', backdropFilter: 'blur(8px)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div className="detail-meta-pill" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', height: '42px', padding: '0 20px', borderRadius: '999px', fontSize: '13px', fontWeight: 600, color: '#ECE8DD', backdropFilter: 'blur(8px)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', whiteSpace: 'nowrap' }}>
               {tv.number_of_episodes} Episodes
             </div>
 
             {/* Year Tag */}
-            <div style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', height: '42px', padding: '0 20px', borderRadius: '999px', fontSize: '13px', fontWeight: 600, color: '#ECE8DD', backdropFilter: 'blur(8px)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div className="detail-meta-pill" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', height: '42px', padding: '0 20px', borderRadius: '999px', fontSize: '13px', fontWeight: 600, color: '#ECE8DD', backdropFilter: 'blur(8px)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', whiteSpace: 'nowrap' }}>
               {year}
             </div>
           </div>
@@ -998,10 +1066,10 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
       <div className="detail-main-content" style={{ padding: '40px 64px 100px 64px' }}>
         
         {/* ── EPISODES SECTION ── */}
-        <div style={{ marginBottom: '60px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-            <div style={{ width: '4px', height: '24px', background: 'linear-gradient(180deg, #7B1016, #5D0F14)', borderRadius: '999px' }} />
-            <h2 style={{ fontWeight: 800, fontSize: '20px', color: '#F2F2F0', margin: 0 }}>Episodes</h2>
+        <div style={{ marginBottom: '56px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '22px', paddingBottom: '10px', borderBottom: '1px solid rgba(236,232,221,0.08)' }}>
+            <span style={{ fontSize: '10px', fontWeight: 600, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#8E8882' }}>Season Guide</span>
+            <h2 style={{ fontFamily: 'var(--font-display), Georgia, serif', fontWeight: 600, fontSize: 'clamp(1.25rem, 2.2vw, 1.55rem)', color: '#ECE8DD', margin: 0, letterSpacing: '-0.02em' }}>Episodes</h2>
           </div>
 
           <div className="episode-controls" style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '24px' }}>
@@ -1115,7 +1183,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
                     </p>
                   </div>
                   
-                  <div style={{ padding: '0 16px' }}>
+                  <div className="episode-chevron" style={{ padding: '0 16px' }}>
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4E4E4E" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
                   </div>
                 </div>
@@ -1126,55 +1194,35 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
 
         {/* ── ACTORS SECTION ── */}
         {cast.length > 0 && (
-          <div style={{ marginBottom: '60px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-              <div style={{ width: '4px', height: '24px', background: 'linear-gradient(180deg, #7B1016, #5D0F14)', borderRadius: '999px' }} />
-              <h2 style={{ fontWeight: 800, fontSize: '20px', color: '#F2F2F0', margin: 0 }}>Actors</h2>
-            </div>
-            
-            <div className="detail-cast" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
-              {cast.map((actor: any) => (
-                <div key={actor.id} style={{
-                  display: 'flex', alignItems: 'center', gap: '16px', padding: '12px',
-                  background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)',
-                  borderRadius: '12px', transition: 'background 0.2s'
-                }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.02)'}
-                >
-                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', overflow: 'hidden', background: '#111', flexShrink: 0 }}>
-                    {actor.profile_path ? (
-                      <img src={`https://image.tmdb.org/t/p/w185${actor.profile_path}`} alt={actor.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    ) : (
-                      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#4E4E4E' }}>
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '14px', fontWeight: 600, color: '#F2F2F0', marginBottom: '2px' }}>{actor.name}</div>
-                    <div style={{ fontSize: '11px', color: '#7E7E7E' }}>{actor.character}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
+          <div style={{ marginBottom: '56px' }}>
+            <CastStrip cast={cast} />
           </div>
         )}
 
         {/* ── YOU MAY LIKE ── */}
         {similarShows.length > 0 && (
           <div style={{ marginBottom: '40px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-              <div style={{ width: '4px', height: '24px', background: 'linear-gradient(180deg, #7B1016, #5D0F14)', borderRadius: '999px' }} />
-              <h2 style={{ fontWeight: 800, fontSize: '20px', color: '#F2F2F0', margin: 0 }}>You may like</h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '22px', paddingBottom: '10px', borderBottom: '1px solid rgba(236,232,221,0.08)' }}>
+              <span style={{ fontSize: '10px', fontWeight: 600, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#8E8882' }}>Companion Viewing</span>
+              <h2 style={{ fontFamily: 'var(--font-display), Georgia, serif', fontWeight: 600, fontSize: 'clamp(1.25rem, 2.2vw, 1.55rem)', color: '#ECE8DD', margin: 0, letterSpacing: '-0.02em' }}>You May Like</h2>
             </div>
             
             <div className="detail-recs" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '24px' }}>
               {similarShows.map((show: any, idx: number) => (
-                <MovieCard key={show.id} movie={{...show, media_type: 'tv'}} index={idx % 12} variant="portrait" />
+                <MovieCard key={show.id} movie={{...show, media_type: 'tv'}} index={idx % 12} variant="portrait" gridMode={true} />
               ))}
             </div>
           </div>
+        )}
+
+        {/* ── REVIEWS SECTION ── */}
+        {Number.isInteger(tmdbId) && tmdbId > 0 && (
+          <ReviewSection
+            itemId={tmdbId}
+            mediaType="tv"
+            initialReviews={initialReviews}
+            currentUserId={currentUserId}
+          />
         )}
 
       </div>
@@ -1200,6 +1248,19 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
         }}
       />
       <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
+      {tv && Number.isInteger(tmdbId) && tmdbId > 0 && (
+        <AddToPlaylistModal
+          isOpen={playlistOpen}
+          onClose={() => setPlaylistOpen(false)}
+          item={{
+            id: tmdbId,
+            mediaType: 'tv',
+            title: tv.name || 'Untitled',
+            posterPath: tv.poster_path || null,
+          }}
+          onNotify={showToast}
+        />
+      )}
 
       {showAuthMsg && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 99999, background: 'rgba(8,8,8,0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

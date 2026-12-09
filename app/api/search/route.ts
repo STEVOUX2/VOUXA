@@ -7,9 +7,9 @@ export async function GET(request: Request) {
   const genre = searchParams.get('genre');
   const year = searchParams.get('year');
   const minRating = searchParams.get('minRating');
-  const sort = searchParams.get('sort') || 'popularity';
-  const page = parseInt(searchParams.get('page') || '1');
-  const limit = parseInt(searchParams.get('limit') || '20');
+  const sort = searchParams.get('sort') || 'created_at';
+  const page = Math.max(1, parseInt(searchParams.get('page') || '1') || 1);
+  const limit = Math.max(1, Math.min(100, parseInt(searchParams.get('limit') || '20') || 20));
 
   const supabase = await createClient();
   let query = supabase.from('movies').select('*', { count: 'exact' });
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   }
   
   if (genre) {
-    query = query.ilike('genres', `%${genre}%`);
+    query = query.contains('genres', [genre]);
   }
   
   if (year) {
@@ -42,8 +42,11 @@ export async function GET(request: Request) {
       query = query.order('title', { ascending: true });
       break;
     case 'popularity':
-    default:
       query = query.order('popularity', { ascending: false });
+      break;
+    case 'created_at':
+    default:
+      query = query.order('created_at', { ascending: false });
       break;
   }
 

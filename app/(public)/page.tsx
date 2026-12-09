@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { auth } from '@/auth';
+import { getActiveViewerContext } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 import { generateMetadata as getSeoMetadata } from '@/lib/utils/seo';
 import { HomePageClient } from './HomePageClient';
@@ -10,18 +10,17 @@ export const metadata = getSeoMetadata({
 });
 
 export default async function HomePage() {
-  const session = await auth();
-  const user = session?.user ?? null;
+  const viewer = await getActiveViewerContext();
   
   let continueWatching: any[] = [];
   
-  if (user) {
+  if (viewer) {
     const supabase = await createClient();
     // Use last_watched_at - select exact schema columns
     const { data: history, error } = await supabase
       .from('user_history')
       .select('id, tmdb_id, media_type, runtime, last_position, duration, last_watched_at')
-      .eq('user_id', user.id)
+      .eq('user_id', viewer.ownerId)
       .order('last_watched_at', { ascending: false })
       .limit(10);
       

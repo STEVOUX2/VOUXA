@@ -1,195 +1,547 @@
 'use client';
-import { useState } from 'react';
+
+import { useState, useMemo } from 'react';
 import Link from 'next/link';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Check, Film, Globe, Lock, Plus, Search, Share2, X } from 'lucide-react';
 import { createPlaylist } from '@/app/actions/user';
+import {
+  PLAYLIST_COVER_THEMES,
+  PlaylistCoverArtwork,
+  getPlaylistHref,
+} from '@/lib/playlist-themes';
 
-function slugify(text: string): string {
-  return text
-    .toString()
-    .toLowerCase()
-    .replace(/\s+/g, '-')
-    .replace(/[^\w\-]+/g, '')
-    .replace(/\-\-+/g, '-')
-    .replace(/^-+/, '')
-    .replace(/-+$/, '');
-}
-
-export default function PlaylistsClient({ initialPlaylists, username }: { initialPlaylists: any[], username: string }) {
+export default function PlaylistsClient({
+  initialPlaylists,
+  username,
+  isPrimaryViewer = true,
+  viewerName,
+}: {
+  initialPlaylists: any[];
+  username: string;
+  isPrimaryViewer?: boolean;
+  viewerName?: string;
+}) {
   const [playlists, setPlaylists] = useState(initialPlaylists);
+  const [visibilityFilter, setVisibilityFilter] = useState<'all' | 'public' | 'private'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Create modal state
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [isPublic, setIsPublic] = useState(true);
+  const [coverStyle, setCoverStyle] = useState('auto');
   const [loading, setLoading] = useState(false);
+  const [createError, setCreateError] = useState('');
+
+  const stats = useMemo(() => {
+    const pub = playlists.filter((p) => p.is_public).length;
+    return { total: playlists.length, publicCount: pub, privateCount: playlists.length - pub };
+  }, [playlists]);
+
+  const filteredPlaylists = useMemo(() => {
+    let list = [...playlists];
+    if (visibilityFilter === 'public') list = list.filter((p) => p.is_public);
+    if (visibilityFilter === 'private') list = list.filter((p) => !p.is_public);
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      list = list.filter(
+        (p) =>
+          p.name?.toLowerCase().includes(q) ||
+          p.description?.toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [playlists, visibilityFilter, searchQuery]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || loading) return;
     setLoading(true);
-    const res = await createPlaylist(name, description, isPublic);
+    setCreateError('');
+    const res = await createPlaylist(name, description, isPublic, coverStyle);
     if (res.playlist) {
-      setPlaylists(prev => [{ ...res.playlist, playlist_items: [{ count: 0 }] }, ...prev]);
+      setPlaylists((prev) => [{ ...res.playlist, playlist_items: [] }, ...prev]);
       setName('');
       setDescription('');
       setIsPublic(true);
+      setCoverStyle('auto');
       setShowCreate(false);
+    } else if (res.error) {
+      setCreateError(res.error);
     }
     setLoading(false);
   };
 
-  const inputStyle: React.CSSProperties = {
-    width: '100%',
-    background: 'rgba(255,255,255,0.03)',
-    border: '1px solid rgba(255,255,255,0.1)',
-    color: '#F2F2F0',
-    padding: '12px 16px',
-    borderRadius: '8px',
-    fontSize: '14px',
-    fontFamily: 'Inter, sans-serif',
-    outline: 'none',
-    boxSizing: 'border-box'
+  const handleCopyShare = (e: React.MouseEvent, pl: any) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const href = getPlaylistHref(pl, username, isPrimaryViewer);
+    navigator.clipboard.writeText(`${window.location.origin}${href}`);
+    setCopiedId(pl.id);
+    setTimeout(() => setCopiedId((curr) => (curr === pl.id ? null : curr)), 1800);
   };
 
-  // Predefined gradients for thumbnails
-  const gradients = [
-    'linear-gradient(135deg, #7B1016 0%, #2A0508 100%)',
-    'linear-gradient(135deg, #5D0F14 0%, #1A0305 100%)',
-    'linear-gradient(135deg, #98141C 0%, #3B070B 100%)',
-    'linear-gradient(135deg, #4A080C 0%, #080808 100%)'
-  ];
-
   return (
-    <div className="playlists-page" style={{ background: '#080808', minHeight: '100dvh', padding: '120px 64px 80px', fontFamily: 'Inter, system-ui, sans-serif', color: '#F2F2F0', boxSizing: 'border-box' }}>
+    <div className="vpl-page">
       <style>{`
+        .vpl-page {
+          min-height: 100dvh;
+          background: #08080A;
+          color: #F2F2F0;
+          font-family: Inter, system-ui, sans-serif;
+        }
+        .vpl-wrap {
+          max-width: 1280px;
+          margin: 0 auto;
+          padding: 112px 48px 96px;
+          box-sizing: border-box;
+        }
+        .vpl-header {
+          display: flex;
+          align-items: flex-end;
+          justify-content: space-between;
+          gap: 16px;
+          margin-bottom: 24px;
+          flex-wrap: wrap;
+        }
+        .vpl-chips {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-top: 10px;
+          flex-wrap: wrap;
+        }
+        .vpl-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 5px 11px;
+          border-radius: 999px;
+          background: rgba(255,255,255,0.04);
+          border: 1px solid rgba(255,255,255,0.07);
+          font-size: 12px;
+          color: #9D9DA5;
+        }
+        .vpl-chip strong { color: #F2F2F0; }
+        .vpl-new-btn {
+          height: 42px;
+          padding: 0 18px;
+          border-radius: 11px;
+          border: none;
+          background: linear-gradient(135deg, #7B1016, #B1222E);
+          color: #FFFFFF;
+          font-size: 14px;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          cursor: pointer;
+          box-shadow: 0 8px 24px rgba(123, 16, 22, 0.35);
+          transition: transform 0.15s, opacity 0.15s;
+        }
+        .vpl-new-btn:hover { transform: translateY(-1px); }
+        .vpl-toolbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 10px 12px;
+          border-radius: 14px;
+          background: rgba(255,255,255,0.03);
+          border: 1px solid rgba(255,255,255,0.07);
+          margin-bottom: 24px;
+          flex-wrap: wrap;
+        }
+        .vpl-filter-btn {
+          height: 34px;
+          padding: 0 14px;
+          border-radius: 9px;
+          border: none;
+          background: transparent;
+          color: #8E8E93;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .vpl-filter-btn.active {
+          background: #7B1016;
+          color: #FFFFFF;
+        }
+        .vpl-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+          gap: 24px 18px;
+          padding-top: 8px;
+        }
+        .vpl-sleeve-wrap {
+          position: relative;
+          height: 100%;
+          padding-top: 8px;
+        }
+        .vpl-sleeve-back-2 {
+          position: absolute;
+          top: 0;
+          left: 14px;
+          right: 14px;
+          height: 16px;
+          border-radius: 10px 10px 0 0;
+          background: rgba(200, 169, 106, 0.1);
+          border: 1px solid rgba(200, 169, 106, 0.16);
+          border-bottom: none;
+          transition: transform 0.25s ease;
+        }
+        .vpl-sleeve-back-1 {
+          position: absolute;
+          top: 4px;
+          left: 7px;
+          right: 7px;
+          height: 16px;
+          border-radius: 10px 10px 0 0;
+          background: #141215;
+          border: 1px solid rgba(236, 232, 221, 0.12);
+          border-bottom: none;
+          transition: transform 0.25s ease;
+        }
+        .vpl-card {
+          position: relative;
+          z-index: 2;
+          background: #0F0D10;
+          border: 1px solid rgba(236, 232, 221, 0.1);
+          border-radius: 10px;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          height: calc(100% - 8px);
+          transition: transform 0.22s ease, border-color 0.22s ease, background 0.22s ease;
+        }
+        @media (hover: hover) {
+          .vpl-sleeve-wrap:hover .vpl-sleeve-back-2 {
+            transform: translateY(-4px);
+          }
+          .vpl-sleeve-wrap:hover .vpl-sleeve-back-1 {
+            transform: translateY(-2px);
+          }
+          .vpl-sleeve-wrap:hover .vpl-card {
+            transform: translateY(-2px);
+            background: #141216;
+            border-color: rgba(200, 169, 106, 0.35);
+          }
+        }
         @media (max-width: 768px) {
-          .playlists-page { padding: max(84px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom)) !important; }
-          .playlists-header { flex-direction: column !important; align-items: stretch !important; gap: 14px !important; margin-bottom: 24px !important; }
-          .playlists-header h1 { font-size: 26px !important; }
-          .playlists-new-btn { width: 100% !important; justify-content: center !important; min-height: 46px !important; }
-          .playlists-grid { grid-template-columns: 1fr !important; gap: 14px !important; }
-          .playlist-modal-overlay { padding: 0 !important; align-items: flex-end !important; }
-          .playlist-modal-card { border-radius: 20px 20px 0 0 !important; max-width: 100% !important; padding: 22px 18px max(24px, env(safe-area-inset-bottom)) !important; max-height: 92dvh !important; overflow-y: auto !important; }
+          .vpl-wrap {
+            padding: max(82px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom));
+          }
+          .vpl-new-btn {
+            width: 100%;
+            justify-content: center;
+          }
+          .vpl-toolbar {
+            gap: 10px;
+          }
+          .vpl-search-wrap {
+            width: 100% !important;
+          }
+          .vpl-grid {
+            grid-template-columns: 1fr;
+            gap: 14px;
+          }
+          .vpl-modal-backdrop {
+            padding: 0 !important;
+            align-items: flex-end !important;
+          }
+          .vpl-modal-card {
+            border-radius: 20px 20px 0 0 !important;
+            max-width: 100% !important;
+            padding: 22px 18px max(24px, env(safe-area-inset-bottom)) !important;
+            max-height: 92dvh !important;
+            overflow-y: auto !important;
+          }
         }
       `}</style>
-      <div style={{ maxWidth: '1200px', margin: '0 auto', width: '100%' }}>
-        
-        {/* Header */}
-        <div className="playlists-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '40px', flexWrap: 'wrap', gap: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            <h1 style={{ fontSize: '36px', fontWeight: 800, margin: 0, letterSpacing: '-0.02em' }}>My Playlists</h1>
-            <span style={{ background: 'rgba(123, 16, 22, 0.2)', color: '#ff6b6b', padding: '4px 12px', borderRadius: '20px', fontSize: '13px', fontWeight: 600, border: '1px solid rgba(123, 16, 22, 0.3)' }}>
-              {playlists.length} {playlists.length === 1 ? 'Playlist' : 'Playlists'}
-            </span>
+
+      <div className="vpl-wrap">
+        <div className="vpl-header" style={{ paddingBottom: '20px', borderBottom: '1px solid var(--hairline, rgba(236, 232, 221, 0.08))' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', fontSize: '11px', fontWeight: 700, letterSpacing: '0.16em', textTransform: 'uppercase', color: 'var(--brass, #C8A96A)' }}>
+              <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'var(--brass, #C8A96A)', display: 'inline-block' }} />
+              Curated Shelves
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <h1 style={{ margin: 0, fontFamily: 'var(--font-display), Georgia, serif', fontSize: 'clamp(1.65rem, 3.6vw, 2.35rem)', fontWeight: 700, letterSpacing: '-0.02em', color: '#ECE8DD' }}>
+                My Playlists
+              </h1>
+              {viewerName && (
+                <span
+                  style={{
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    background: 'rgba(255,255,255,0.06)',
+                    border: '1px solid rgba(255,255,255,0.09)',
+                    color: '#D1D1D6',
+                  }}
+                >
+                  {viewerName}
+                </span>
+              )}
+            </div>
+            <div className="vpl-chips">
+              <span className="vpl-chip">
+                <strong>{stats.total}</strong> Collections
+              </span>
+              <span className="vpl-chip">
+                <Globe size={11} /> <strong>{stats.publicCount}</strong> Public
+              </span>
+              <span className="vpl-chip">
+                <Lock size={11} /> <strong>{stats.privateCount}</strong> Private
+              </span>
+            </div>
           </div>
-          <button 
-            className="playlists-new-btn"
-            onClick={() => setShowCreate(true)} 
-            style={{ background: '#7B1016', border: 'none', color: '#fff', padding: '12px 24px', borderRadius: '10px', fontWeight: 600, fontSize: '15px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontFamily: 'Inter, sans-serif', transition: 'background 0.2s' }}
-            onMouseEnter={e => e.currentTarget.style.background = '#98141C'}
-            onMouseLeave={e => e.currentTarget.style.background = '#7B1016'}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-            New Playlist
+
+          <button type="button" className="vpl-new-btn" onClick={() => setShowCreate(true)}>
+            <Plus size={16} />
+            <span>New Playlist</span>
           </button>
         </div>
 
-        {/* Content */}
-        {playlists.length === 0 && !showCreate ? (
-          <div style={{ textAlign: 'center', padding: '100px 0', border: '1px dashed rgba(255,255,255,0.1)', borderRadius: '16px', background: 'rgba(255,255,255,0.01)' }}>
-            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#7E7E7E" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: '24px' }}>
-              <path d="M21 15V6M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM12 12H3M16 6H3M12 18H3"/>
-            </svg>
-            <p style={{ fontSize: '20px', color: '#F2F2F0', marginBottom: '8px', fontWeight: 600 }}>No playlists yet</p>
-            <p style={{ fontSize: '15px', color: '#7E7E7E', marginBottom: '24px', maxWidth: '300px', margin: '0 auto 24px' }}>Create your first playlist to organize and save your favorite movies.</p>
-            <button 
-              onClick={() => setShowCreate(true)} 
-              style={{ background: '#7B1016', border: 'none', color: '#fff', padding: '12px 28px', borderRadius: '8px', fontWeight: 600, fontSize: '15px', cursor: 'pointer', fontFamily: 'Inter, sans-serif' }}
-            >
-              Create Playlist
+        {/* Filter & Search Toolbar */}
+        {playlists.length > 0 && (
+          <div className="vpl-toolbar">
+            <div style={{ display: 'flex', gap: '6px' }}>
+              {(['all', 'public', 'private'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className={`vpl-filter-btn ${visibilityFilter === tab ? 'active' : ''}`}
+                  onClick={() => setVisibilityFilter(tab)}
+                >
+                  {tab === 'all' ? 'All' : tab === 'public' ? 'Public' : 'Private'}
+                </button>
+              ))}
+            </div>
+
+            <div className="vpl-search-wrap" style={{ position: 'relative', width: '260px' }}>
+              <Search
+                size={14}
+                color="#7E7E86"
+                style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter playlists..."
+                style={{
+                  width: '100%',
+                  height: '38px',
+                  background: 'rgba(255,255,255,0.045)',
+                  border: '1px solid rgba(255,255,255,0.09)',
+                  borderRadius: '10px',
+                  padding: '0 30px 0 32px',
+                  color: '#F2F2F0',
+                  fontSize: '16px',
+                  outline: 'none',
+                  boxSizing: 'border-box',
+                }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear filter"
+                  style={{
+                    position: 'absolute',
+                    right: '8px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    color: '#8E8E93',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Playlists Grid / Empty State */}
+        {playlists.length === 0 ? (
+          <div
+            style={{
+              textAlign: 'center',
+              padding: '76px 20px',
+              border: '1px dashed rgba(255,255,255,0.1)',
+              borderRadius: '18px',
+              background: 'rgba(255,255,255,0.02)',
+            }}
+          >
+            <Film size={44} color="#63636A" style={{ marginBottom: '14px' }} />
+            <h2 style={{ margin: '0 0 8px', fontSize: '19px', fontWeight: 700 }}>No playlists yet</h2>
+            <p style={{ margin: '0 auto 22px', maxWidth: '340px', color: '#8E8E93', fontSize: '14px', lineHeight: 1.55 }}>
+              Build themed movie collections, binge lists, and shareable watchlists.
+            </p>
+            <button type="button" className="vpl-new-btn" onClick={() => setShowCreate(true)} style={{ margin: '0 auto' }}>
+              <Plus size={16} />
+              <span>Create First Playlist</span>
             </button>
           </div>
+        ) : filteredPlaylists.length === 0 ? (
+          <div style={{ padding: '48px 20px', textAlign: 'center', color: '#8E8E93', fontSize: '14px' }}>
+            No playlists match your current filter.
+          </div>
         ) : (
-          <div className="playlists-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
-            {playlists.map((pl: any, idx: number) => {
-              const defaultGradient = gradients[idx % gradients.length];
-              const gradientsMap: Record<string, string> = {
-                'gradient-1': 'linear-gradient(135deg, #7B1016 0%, #2A0508 100%)',
-                'gradient-2': 'linear-gradient(135deg, #5D0F14 0%, #1A0305 100%)',
-                'gradient-3': 'linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%)',
-                'gradient-4': 'linear-gradient(135deg, #065f46 0%, #022c22 100%)',
-                'gradient-5': 'linear-gradient(135deg, #78350f 0%, #451a03 100%)',
-              };
-              const coverBg = pl.cover_style 
-                ? (pl.cover_style.startsWith('http') ? `url(${pl.cover_style}) center/cover no-repeat` : gradientsMap[pl.cover_style] || defaultGradient)
-                : defaultGradient;
-              const date = new Date(pl.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-              
+          <div className="vpl-grid">
+            {filteredPlaylists.map((pl: any) => {
+              const itemsArr = Array.isArray(pl.playlist_items) ? pl.playlist_items : [];
+              const count =
+                itemsArr.length === 1 && typeof itemsArr[0]?.count === 'number'
+                  ? itemsArr[0].count
+                  : itemsArr.length;
+              const posters = itemsArr.map((it: any) => it.poster_path).filter(Boolean);
+              const href = getPlaylistHref(pl, username, isPrimaryViewer);
+              const date = new Date(pl.created_at).toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+              });
+
               return (
-                <Link key={pl.id} href={`/playlists/${slugify(pl.name)}-${username}`} style={{ textDecoration: 'none' }}>
-                  <div 
-                    style={{ 
-                      background: 'rgba(255,255,255,0.03)', 
-                      border: '1px solid rgba(255,255,255,0.08)', 
-                      borderRadius: '12px', 
-                      overflow: 'hidden', 
-                      transition: 'all 0.2s ease', 
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      height: '100%'
-                    }}
-                    onMouseEnter={e => { 
-                      e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; 
-                      e.currentTarget.style.borderColor = 'rgba(255,255,255,0.15)'; 
-                      e.currentTarget.style.transform = 'translateY(-4px)'; 
-                    }}
-                    onMouseLeave={e => { 
-                      e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; 
-                      e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)'; 
-                      e.currentTarget.style.transform = 'none'; 
-                    }}
-                  >
-                    {/* Thumbnail */}
-                    <div style={{ height: '140px', background: coverBg, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M21 15V6M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM12 12H3M16 6H3M12 18H3"/>
-                      </svg>
-                      <div style={{ position: 'absolute', top: '12px', right: '12px', background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', padding: '4px 10px', borderRadius: '20px', fontSize: '12px', fontWeight: 600, color: '#F2F2F0', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        {pl.playlist_items?.[0]?.count || 0} items
+                <Link key={pl.id} href={href} style={{ textDecoration: 'none' }}>
+                  <div className="vpl-sleeve-wrap">
+                    {posters.length >= 2 && <div className="vpl-sleeve-back-2" aria-hidden="true" />}
+                    <div className="vpl-sleeve-back-1" aria-hidden="true" />
+                    <div className="vpl-card">
+                      <div style={{ position: 'relative', height: '176px', background: '#0F0F12', overflow: 'hidden' }}>
+                      <PlaylistCoverArtwork
+                        coverStyle={pl.cover_style}
+                        posters={posters}
+                        title={pl.name}
+                        size="card"
+                      />
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          background: 'linear-gradient(to top, rgba(8,8,10,0.85) 0%, transparent 55%)',
+                          pointerEvents: 'none',
+                        }}
+                      />
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: '10px',
+                          left: '10px',
+                          padding: '4px 9px',
+                          borderRadius: '999px',
+                          background: 'rgba(10,10,14,0.78)',
+                          border: '1px solid rgba(255,255,255,0.12)',
+                          backdropFilter: 'blur(8px)',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          color: pl.is_public ? '#D1D1D6' : '#ff8b8b',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        {pl.is_public ? <Globe size={11} /> : <Lock size={11} />}
+                        <span>{pl.is_public ? 'Public' : 'Private'}</span>
+                      </div>
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: '10px',
+                          right: '10px',
+                          padding: '4px 10px',
+                          borderRadius: '999px',
+                          background: 'rgba(10,10,14,0.78)',
+                          border: '1px solid rgba(255,255,255,0.12)',
+                          backdropFilter: 'blur(8px)',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          color: '#F2F2F0',
+                        }}
+                      >
+                        {count} {count === 1 ? 'title' : 'titles'}
                       </div>
                     </div>
-                    
-                    {/* Card Body */}
-                    <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', flex: 1 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-                        <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#F2F2F0', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, paddingRight: '12px' }}>
-                          {pl.name}
-                        </h3>
-                        {pl.is_public ? (
-                          <span title="Public" style={{ color: '#7E7E7E', display: 'flex' }}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
-                        ) : (
-                          <span title="Private" style={{ color: '#7B1016', display: 'flex' }}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+
+                    <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', flex: 1 }}>
+                      <h3
+                        style={{
+                          margin: '0 0 6px',
+                          fontFamily: 'var(--font-display), Georgia, serif',
+                          fontSize: '18px',
+                          fontWeight: 700,
+                          color: '#ECE8DD',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {pl.name}
+                      </h3>
+                      <p
+                        style={{
+                          margin: '0 0 14px',
+                          fontSize: '13px',
+                          color: '#8E8E93',
+                          lineHeight: 1.48,
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden',
+                          flex: 1,
+                        }}
+                      >
+                        {pl.description || 'Curated VOUXA collection'}
+                      </p>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          paddingTop: '12px',
+                          borderTop: '1px solid rgba(255,255,255,0.06)',
+                          fontSize: '11.5px',
+                          color: '#7E7E86',
+                        }}
+                      >
+                        <span>{date}</span>
+                        {pl.is_public && (
+                          <button
+                            type="button"
+                            data-compact="true"
+                            onClick={(e) => handleCopyShare(e, pl)}
+                            style={{
+                              background: 'rgba(255,255,255,0.05)',
+                              border: '1px solid rgba(255,255,255,0.09)',
+                              borderRadius: '8px',
+                              padding: '5px 10px',
+                              color: copiedId === pl.id ? '#4ade80' : '#D1D1D6',
+                              fontSize: '11.5px',
+                              fontWeight: 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {copiedId === pl.id ? <Check size={12} /> : <Share2 size={12} />}
+                            <span>{copiedId === pl.id ? 'Copied' : 'Share'}</span>
+                          </button>
                         )}
                       </div>
-                      
-                      <p style={{ 
-                        fontSize: '14px', 
-                        color: '#7E7E7E', 
-                        margin: '0 0 16px 0', 
-                        display: '-webkit-box', 
-                        WebkitLineClamp: 2, 
-                        WebkitBoxOrient: 'vertical', 
-                        overflow: 'hidden', 
-                        lineHeight: '1.5',
-                        flex: 1
-                      }}>
-                        {pl.description || 'No description provided.'}
-                      </p>
-                      
-                      <div style={{ fontSize: '12px', color: 'rgba(126, 126, 126, 0.7)', marginTop: 'auto' }}>
-                        Created {date}
-                      </div>
                     </div>
+                  </div>
                   </div>
                 </Link>
               );
@@ -198,59 +550,250 @@ export default function PlaylistsClient({ initialPlaylists, username }: { initia
         )}
       </div>
 
-      {/* Create Modal */}
-      {showCreate && (
-        <div className="playlist-modal-overlay" style={{ position: 'fixed', inset: 0, zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.85)', WebkitBackdropFilter: 'blur(8px)', backdropFilter: 'blur(8px)', padding: '20px' }}>
-          <div className="playlist-modal-card" style={{ width: '100%', maxWidth: '480px', background: '#111', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '16px', padding: '32px', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-              <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#F2F2F0', margin: 0 }}>Create Playlist</h2>
-              <button onClick={() => setShowCreate(false)} style={{ background: 'transparent', border: 'none', color: '#7E7E7E', cursor: 'pointer', display: 'flex', padding: '4px' }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-              </button>
-            </div>
-            
-            <form onSubmit={handleCreate}>
-              <div style={{ marginBottom: '20px' }}>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#7E7E7E', marginBottom: '8px' }}>Playlist Name</label>
-                <input 
-                  type="text" 
-                  value={name} 
-                  onChange={e => setName(e.target.value)} 
-                  placeholder="E.g. Sci-Fi Masterpieces" 
-                  style={inputStyle} 
-                  required 
-                  autoFocus
-                />
+      {/* Create Playlist Modal */}
+      <AnimatePresence>
+        {showCreate && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => !loading && setShowCreate(false)}
+            className="vpl-modal-backdrop"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1300,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'rgba(0,0,0,0.82)',
+              WebkitBackdropFilter: 'blur(12px)',
+              backdropFilter: 'blur(12px)',
+              padding: '20px',
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.96 }}
+              onClick={(e) => e.stopPropagation()}
+              className="vpl-modal-card"
+              style={{
+                width: '100%',
+                maxWidth: '470px',
+                maxHeight: '92dvh',
+                overflowY: 'auto',
+                background: '#111114',
+                border: '1px solid rgba(255,255,255,0.1)',
+                borderRadius: '20px',
+                padding: '26px',
+                boxShadow: '0 24px 72px rgba(0,0,0,0.7)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#F2F2F0', margin: 0 }}>
+                  New Playlist
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowCreate(false)}
+                  aria-label="Close modal"
+                  style={{
+                    width: '34px',
+                    height: '34px',
+                    borderRadius: '9px',
+                    background: 'rgba(255,255,255,0.05)',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                    color: '#A1A1A6',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <X size={16} />
+                </button>
               </div>
-              
-              <div style={{ marginBottom: '20px' }}>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#7E7E7E', marginBottom: '8px' }}>Description <span style={{ fontWeight: 400, opacity: 0.7 }}>(Optional)</span></label>
-                <textarea 
-                  value={description} 
-                  onChange={e => setDescription(e.target.value)} 
-                  placeholder="What's this playlist about?" 
-                  style={{ ...inputStyle, resize: 'vertical' as const, minHeight: '100px' }} 
-                />
-              </div>
-              
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '32px', padding: '16px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '8px' }}>
+
+              <form onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 <div>
-                  <div style={{ fontSize: '15px', color: '#F2F2F0', fontWeight: 600, marginBottom: '4px' }}>Make Public</div>
-                  <div style={{ fontSize: '13px', color: '#7E7E7E' }}>Anyone can view this playlist</div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#8E8E93', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '7px' }}>
+                    Playlist Name
+                  </label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Late Night Sci-Fi, Comfort Watch..."
+                    maxLength={80}
+                    required
+                    autoFocus
+                    style={{
+                      width: '100%',
+                      background: 'rgba(255,255,255,0.04)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      color: '#F2F2F0',
+                      padding: '12px 14px',
+                      borderRadius: '11px',
+                      fontSize: '16px',
+                      outline: 'none',
+                      boxSizing: 'border-box',
+                    }}
+                  />
                 </div>
-                <div onClick={() => setIsPublic(!isPublic)} style={{ width: '48px', height: '26px', background: isPublic ? '#7B1016' : 'rgba(255,255,255,0.1)', borderRadius: '13px', position: 'relative', cursor: 'pointer', transition: 'background 0.3s ease' }}>
-                  <div style={{ position: 'absolute', top: '3px', left: isPublic ? '25px' : '3px', width: '20px', height: '20px', background: '#fff', borderRadius: '50%', transition: 'left 0.3s cubic-bezier(0.4, 0.0, 0.2, 1)', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }} />
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#8E8E93', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '7px' }}>
+                    Description <span style={{ fontWeight: 400, opacity: 0.7 }}>(Optional)</span>
+                  </label>
+                  <textarea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="What connects the titles in this collection?"
+                    maxLength={400}
+                    style={{
+                      width: '100%',
+                      background: 'rgba(255,255,255,0.04)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      color: '#F2F2F0',
+                      padding: '12px 14px',
+                      borderRadius: '11px',
+                      fontSize: '16px',
+                      outline: 'none',
+                      resize: 'vertical',
+                      minHeight: '84px',
+                      boxSizing: 'border-box',
+                      fontFamily: 'Inter, sans-serif',
+                    }}
+                  />
                 </div>
-              </div>
-              
-              <div style={{ display: 'flex', gap: '16px' }}>
-                <button type="button" onClick={() => setShowCreate(false)} style={{ flex: 1, background: 'rgba(255,255,255,0.05)', border: 'none', padding: '14px', borderRadius: '8px', color: '#F2F2F0', fontFamily: 'Inter, sans-serif', fontSize: '15px', fontWeight: 600, cursor: 'pointer', transition: 'background 0.2s' }} onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'} onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}>Cancel</button>
-                <button type="submit" disabled={loading || !name.trim()} style={{ flex: 1, background: '#7B1016', border: 'none', padding: '14px', borderRadius: '8px', color: '#fff', fontFamily: 'Inter, sans-serif', fontSize: '15px', fontWeight: 600, cursor: (loading || !name.trim()) ? 'not-allowed' : 'pointer', opacity: (loading || !name.trim()) ? 0.6 : 1, transition: 'background 0.2s' }} onMouseEnter={e => { if(!loading && name.trim()) e.currentTarget.style.background = '#98141C'; }} onMouseLeave={e => { if(!loading && name.trim()) e.currentTarget.style.background = '#7B1016'; }}>{loading ? 'Creating...' : 'Create Playlist'}</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+
+                {/* Theme Picker */}
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#8E8E93', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '8px' }}>
+                    Cover Style
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                    {PLAYLIST_COVER_THEMES.map((theme) => (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        onClick={() => setCoverStyle(theme.id)}
+                        style={{
+                          padding: '9px 10px',
+                          borderRadius: '10px',
+                          background: theme.gradient,
+                          border:
+                            coverStyle === theme.id
+                              ? '2px solid #F2F2F0'
+                              : '1px solid rgba(255,255,255,0.1)',
+                          color: '#F2F2F0',
+                          fontSize: '11.5px',
+                          fontWeight: 600,
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {theme.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Visibility Toggle */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '12px 14px',
+                    background: 'rgba(255,255,255,0.03)',
+                    border: '1px solid rgba(255,255,255,0.07)',
+                    borderRadius: '12px',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '14px', color: '#F2F2F0', fontWeight: 600 }}>Public Playlist</div>
+                    <div style={{ fontSize: '12px', color: '#8E8E93' }}>Shareable and shown on your public profile</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isPublic}
+                    onClick={() => setIsPublic((v) => !v)}
+                    style={{
+                      width: '46px',
+                      height: '26px',
+                      borderRadius: '999px',
+                      border: 'none',
+                      background: isPublic ? '#7B1016' : 'rgba(255,255,255,0.14)',
+                      position: 'relative',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                      transition: 'background 0.2s',
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '3px',
+                        left: isPublic ? '23px' : '3px',
+                        width: '20px',
+                        height: '20px',
+                        borderRadius: '50%',
+                        background: '#fff',
+                        transition: 'left 0.2s',
+                      }}
+                    />
+                  </button>
+                </div>
+
+                {createError && (
+                  <div style={{ color: '#ff8b8b', fontSize: '13px' }}>{createError}</div>
+                )}
+
+                <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreate(false)}
+                    style={{
+                      flex: 1,
+                      minHeight: '44px',
+                      background: 'rgba(255,255,255,0.06)',
+                      border: '1px solid rgba(255,255,255,0.09)',
+                      borderRadius: '11px',
+                      color: '#F2F2F0',
+                      fontSize: '14px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading || !name.trim()}
+                    style={{
+                      flex: 1,
+                      minHeight: '44px',
+                      background: '#7B1016',
+                      border: 'none',
+                      borderRadius: '11px',
+                      color: '#fff',
+                      fontSize: '14px',
+                      fontWeight: 700,
+                      cursor: loading || !name.trim() ? 'not-allowed' : 'pointer',
+                      opacity: loading || !name.trim() ? 0.55 : 1,
+                    }}
+                  >
+                    {loading ? 'Creating...' : 'Create Playlist'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,7 +1,9 @@
 'use server';
 
 import { createClient } from '@/utils/supabase/server';
-import { getCurrentUser } from '@/lib/auth/session';
+import { getCurrentUser, getActiveViewerContext } from '@/lib/auth/session';
+import { ensureAuthUser } from '@/lib/supabase/ensure-auth-user';
+import { parseWatchPartySyncState, type WatchPartySyncState } from '@/lib/watch-party';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { resolveWatchPartyUrl } from '@/lib/utils/cinesrc';
@@ -12,21 +14,41 @@ import {
   parsePreferencesCookie,
 } from '@/lib/preferences';
 
+async function withUserFkRecovery<T extends { error: { code?: string; message?: string } | null }>(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  user: { id: string; email?: string | null; name?: string | null },
+  run: () => PromiseLike<T>
+): Promise<T> {
+  const first = await run();
+  if (first.error?.code === '23503') {
+    const ok = await ensureAuthUser(supabase, user.id, user.email, user.name);
+    if (ok) {
+      return await run();
+    }
+  }
+  return first;
+}
+
 
 export async function addToWatchlist(tmdbId: number | string, mediaType: 'movie' | 'tv' | 'anime') {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'You must be logged in to add to your watchlist.' };
+  if (!viewer) return { error: 'You must be logged in to add to your watchlist.' };
 
   const normalizedId = String(tmdbId ?? '').trim();
   if (!normalizedId) return { error: 'Invalid media ID.' };
 
-  const { error } = await supabase
-    .from('user_watchlist')
-    .insert({ user_id: user.id, tmdb_id: normalizedId, media_type: mediaType })
-    .select('id')
-    .maybeSingle();
+  const { error } = await withUserFkRecovery(
+    supabase,
+    { id: viewer.ownerId, email: viewer.ownerEmail, name: viewer.displayName },
+    () =>
+      supabase
+        .from('user_watchlist')
+        .insert({ user_id: viewer.ownerId, tmdb_id: normalizedId, media_type: mediaType })
+        .select('id')
+        .maybeSingle()
+  );
 
   if (error) {
     if (error.code === '23505') {
@@ -44,9 +66,9 @@ export async function addToWatchlist(tmdbId: number | string, mediaType: 'movie'
 
 export async function removeFromWatchlist(tmdbId: number | string, mediaType: 'movie' | 'tv' | 'anime') {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'You must be logged in.' };
+  if (!viewer) return { error: 'You must be logged in.' };
 
   const normalizedId = String(tmdbId ?? '').trim();
   if (!normalizedId) return { error: 'Invalid media ID.' };
@@ -54,7 +76,7 @@ export async function removeFromWatchlist(tmdbId: number | string, mediaType: 'm
   const { error } = await supabase
     .from('user_watchlist')
     .delete()
-    .match({ user_id: user.id, tmdb_id: normalizedId, media_type: mediaType });
+    .match({ user_id: viewer.ownerId, tmdb_id: normalizedId, media_type: mediaType });
 
   if (error) {
     console.error("Watchlist remove error:", error);
@@ -68,9 +90,9 @@ export async function removeFromWatchlist(tmdbId: number | string, mediaType: 'm
 
 export async function checkWatchlist(tmdbId: number | string, mediaType: 'movie' | 'tv' | 'anime') {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { inWatchlist: false };
+  if (!viewer) return { inWatchlist: false };
 
   const normalizedId = String(tmdbId ?? '').trim();
   if (!normalizedId) return { inWatchlist: false };
@@ -78,7 +100,7 @@ export async function checkWatchlist(tmdbId: number | string, mediaType: 'movie'
   const { data } = await supabase
     .from('user_watchlist')
     .select('id')
-    .match({ user_id: user.id, tmdb_id: normalizedId, media_type: mediaType })
+    .match({ user_id: viewer.ownerId, tmdb_id: normalizedId, media_type: mediaType })
     .maybeSingle();
 
   return { inWatchlist: !!data };
@@ -93,9 +115,9 @@ export async function logHistory(
   duration: number = 0
 ) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { success: false };
+  if (!viewer) return { success: false };
 
   const now = new Date().toISOString();
   const safeRuntimeMin = Math.max(0, Math.round(runtime || 0));
@@ -105,7 +127,7 @@ export async function logHistory(
   const { data: existing } = await supabase
     .from('user_history')
     .select('id, runtime, duration, last_position')
-    .eq('user_id', user.id)
+    .eq('user_id', viewer.ownerId)
     .eq('tmdb_id', tmdbId.toString())
     .eq('media_type', mediaType)
     .maybeSingle();
@@ -125,7 +147,7 @@ export async function logHistory(
       .eq('id', existing.id);
   } else {
     const insertData = {
-      user_id: user.id,
+      user_id: viewer.ownerId,
       tmdb_id: tmdbId.toString(),
       media_type: mediaType,
       runtime: safeRuntimeMin,
@@ -134,9 +156,11 @@ export async function logHistory(
       last_watched_at: now,
     };
 
-    const { error } = await supabase
-      .from('user_history')
-      .insert(insertData);
+    const { error } = await withUserFkRecovery(
+      supabase,
+      { id: viewer.ownerId, email: viewer.ownerEmail, name: viewer.displayName },
+      () => supabase.from('user_history').insert(insertData)
+    );
 
     if (error) {
       console.error('History insert error:', error);
@@ -149,9 +173,9 @@ export async function logHistory(
 
 export async function saveProgress(tmdbId: number | string, mediaType: 'movie' | 'tv' | 'anime', watchTimeMinutes: number) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { success: false };
+  if (!viewer) return { success: false };
 
   const now = new Date().toISOString();
   const addMins = Math.max(0, Math.round(watchTimeMinutes || 0));
@@ -159,7 +183,7 @@ export async function saveProgress(tmdbId: number | string, mediaType: 'movie' |
   const { data: history } = await supabase
     .from('user_history')
     .select('id, runtime')
-    .eq('user_id', user.id)
+    .eq('user_id', viewer.ownerId)
     .eq('tmdb_id', tmdbId.toString())
     .eq('media_type', mediaType)
     .maybeSingle();
@@ -173,16 +197,21 @@ export async function saveProgress(tmdbId: number | string, mediaType: 'movie' |
       })
       .eq('id', history.id);
   } else {
-    await supabase
-      .from('user_history')
-      .insert({
-        user_id: user.id,
-        tmdb_id: tmdbId.toString(),
-        media_type: mediaType,
-        runtime: addMins,
-        last_position: addMins * 60,
-        last_watched_at: now,
-      });
+    await withUserFkRecovery(
+      supabase,
+      { id: viewer.ownerId, email: viewer.ownerEmail, name: viewer.displayName },
+      () =>
+        supabase
+          .from('user_history')
+          .insert({
+            user_id: viewer.ownerId,
+            tmdb_id: tmdbId.toString(),
+            media_type: mediaType,
+            runtime: addMins,
+            last_position: addMins * 60,
+            last_watched_at: now,
+          })
+    );
   }
 
   revalidatePath('/history');
@@ -192,9 +221,9 @@ export async function saveProgress(tmdbId: number | string, mediaType: 'movie' |
 
 export async function saveExactTime(tmdbId: number | string, mediaType: 'movie' | 'tv' | 'anime', exactTimeSeconds: number) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { success: false };
+  if (!viewer) return { success: false };
 
   const now = new Date().toISOString();
   const safeSeconds = Math.max(0, Math.floor(exactTimeSeconds || 0));
@@ -203,7 +232,7 @@ export async function saveExactTime(tmdbId: number | string, mediaType: 'movie' 
   const { data: history } = await supabase
     .from('user_history')
     .select('id, runtime')
-    .eq('user_id', user.id)
+    .eq('user_id', viewer.ownerId)
     .eq('tmdb_id', tmdbId.toString())
     .eq('media_type', mediaType)
     .maybeSingle();
@@ -218,16 +247,21 @@ export async function saveExactTime(tmdbId: number | string, mediaType: 'movie' 
       })
       .eq('id', history.id);
   } else {
-    await supabase
-      .from('user_history')
-      .insert({
-        user_id: user.id,
-        tmdb_id: tmdbId.toString(),
-        media_type: mediaType,
-        last_position: safeSeconds,
-        runtime: watchedMinutes,
-        last_watched_at: now,
-      });
+    await withUserFkRecovery(
+      supabase,
+      { id: viewer.ownerId, email: viewer.ownerEmail, name: viewer.displayName },
+      () =>
+        supabase
+          .from('user_history')
+          .insert({
+            user_id: viewer.ownerId,
+            tmdb_id: tmdbId.toString(),
+            media_type: mediaType,
+            last_position: safeSeconds,
+            runtime: watchedMinutes,
+            last_watched_at: now,
+          })
+    );
   }
 
   // We don't revalidate path here to prevent aggressive UI flashing on every 5s save
@@ -236,14 +270,14 @@ export async function saveExactTime(tmdbId: number | string, mediaType: 'movie' 
 
 export async function getWatchlist() {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'Not logged in' };
+  if (!viewer) return { error: 'Not logged in' };
 
   const { data, error } = await supabase
     .from('user_watchlist')
     .select('tmdb_id, media_type')
-    .eq('user_id', user.id)
+    .eq('user_id', viewer.ownerId)
     .order('added_at', { ascending: false });
 
   if (error) return { error: error.message };
@@ -252,14 +286,14 @@ export async function getWatchlist() {
 
 export async function getHistory() {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'Not logged in' };
+  if (!viewer) return { error: 'Not logged in' };
 
   const { data, error } = await supabase
     .from('user_history')
     .select('tmdb_id, media_type')
-    .eq('user_id', user.id)
+    .eq('user_id', viewer.ownerId)
     .order('last_watched_at', { ascending: false });
 
   if (error) return { error: error.message };
@@ -421,9 +455,9 @@ export async function updatePreferences(formData: FormData) {
 
 export async function toggleFavorite(itemId: number, mediaType: string, title: string, posterPath: string) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'You must be logged in.' };
+  if (!viewer) return { error: 'You must be logged in.' };
 
   const numericId = Number(itemId);
   if (!Number.isInteger(numericId) || numericId <= 0) {
@@ -433,7 +467,7 @@ export async function toggleFavorite(itemId: number, mediaType: string, title: s
   const { data: existing, error: fetchError } = await supabase
     .from('user_favorites')
     .select('id')
-    .eq('user_id', user.id)
+    .eq('user_id', viewer.ownerId)
     .eq('item_id', numericId)
     .eq('media_type', mediaType)
     .maybeSingle();
@@ -453,9 +487,14 @@ export async function toggleFavorite(itemId: number, mediaType: string, title: s
     revalidatePath('/profile');
     return { action: 'removed' as const };
   } else {
-    const { error: insertError } = await supabase
-      .from('user_favorites')
-      .insert({ user_id: user.id, item_id: numericId, media_type: mediaType, title, poster_path: posterPath });
+    const { error: insertError } = await withUserFkRecovery(
+      supabase,
+      { id: viewer.ownerId, email: viewer.ownerEmail, name: viewer.displayName },
+      () =>
+        supabase
+          .from('user_favorites')
+          .insert({ user_id: viewer.ownerId, item_id: numericId, media_type: mediaType, title, poster_path: posterPath })
+    );
     if (insertError) {
       if (insertError.code === '23505') {
         revalidatePath('/favorites');
@@ -472,9 +511,9 @@ export async function toggleFavorite(itemId: number, mediaType: string, title: s
 
 export async function checkFavorite(itemId: number, mediaType: string) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { isFavorite: false };
+  if (!viewer) return { isFavorite: false };
 
   const numericId = Number(itemId);
   if (!Number.isInteger(numericId) || numericId <= 0) return { isFavorite: false };
@@ -482,7 +521,7 @@ export async function checkFavorite(itemId: number, mediaType: string) {
   const { data } = await supabase
     .from('user_favorites')
     .select('id')
-    .eq('user_id', user.id)
+    .eq('user_id', viewer.ownerId)
     .eq('item_id', numericId)
     .eq('media_type', mediaType)
     .maybeSingle();
@@ -492,14 +531,14 @@ export async function checkFavorite(itemId: number, mediaType: string) {
 
 export async function getFavorites() {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'Not logged in', items: [] };
+  if (!viewer) return { error: 'Not logged in', items: [] };
 
   const { data, error } = await supabase
     .from('user_favorites')
     .select('*')
-    .eq('user_id', user.id)
+    .eq('user_id', viewer.ownerId)
     .order('created_at', { ascending: false });
 
   if (error) return { error: error.message, items: [] };
@@ -512,9 +551,11 @@ export async function addReview(itemId: number, mediaType: string, rating: numbe
 
   if (!user) return { error: 'You must be logged in.' };
 
-  const { error } = await supabase
-    .from('reviews')
-    .upsert({ user_id: user.id, item_id: itemId, media_type: mediaType, rating, review_text: reviewText, has_spoiler: hasSpoiler, updated_at: new Date().toISOString() }, { onConflict: 'user_id,item_id,media_type' });
+  const { error } = await withUserFkRecovery(supabase, user, () =>
+    supabase
+      .from('reviews')
+      .upsert({ user_id: user.id, item_id: itemId, media_type: mediaType, rating, review_text: reviewText, has_spoiler: hasSpoiler, updated_at: new Date().toISOString() }, { onConflict: 'user_id,item_id,media_type' })
+  );
 
   if (error) return { error: error.message };
   revalidatePath(`/${mediaType}/${itemId}`);
@@ -585,22 +626,44 @@ export async function voteReview(reviewId: string, vote: 'agree' | 'disagree') {
       await supabase.from('review_votes').update({ vote }).eq('id', existing.id);
     }
   } else {
-    await supabase.from('review_votes').insert({ review_id: reviewId, user_id: user.id, vote });
+    await withUserFkRecovery(supabase, user, () =>
+      supabase.from('review_votes').insert({ review_id: reviewId, user_id: user.id, vote })
+    );
   }
   return { success: true };
 }
 
 // ─── PLAYLIST ACTIONS ───────────────────────────────────────
-export async function createPlaylist(name: string, description: string, isPublic: boolean) {
+export async function createPlaylist(
+  name: string,
+  description: string,
+  isPublic: boolean,
+  coverStyle: string = 'auto'
+) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'Not logged in' };
+  if (!viewer) return { error: 'Not logged in' };
 
-  const { data, error } = await supabase
-    .from('playlists')
-    .insert({ user_id: user.id, name, description, is_public: isPublic })
-    .select().single();
+  const cleanName = name.trim().slice(0, 80);
+  if (!cleanName) return { error: 'Playlist name is required.' };
+
+  const { data, error } = await withUserFkRecovery(
+    supabase,
+    { id: viewer.ownerId, email: viewer.ownerEmail, name: viewer.displayName },
+    () =>
+      supabase
+        .from('playlists')
+        .insert({
+          user_id: viewer.ownerId,
+          name: cleanName,
+          description: description.trim().slice(0, 400),
+          is_public: isPublic,
+          cover_style: coverStyle || 'auto',
+        })
+        .select()
+        .single()
+  );
 
   if (error) return { error: error.message };
   revalidatePath('/playlists');
@@ -609,14 +672,14 @@ export async function createPlaylist(name: string, description: string, isPublic
 
 export async function getMyPlaylists() {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { playlists: [] };
+  if (!viewer) return { playlists: [] };
 
   const { data } = await supabase
     .from('playlists')
-    .select('*, playlist_items(count)')
-    .eq('user_id', user.id)
+    .select('*, playlist_items(id, item_id, media_type, title, poster_path, position)')
+    .eq('user_id', viewer.ownerId)
     .order('created_at', { ascending: false });
 
   return { playlists: data || [] };
@@ -624,19 +687,94 @@ export async function getMyPlaylists() {
 
 export async function addToPlaylist(playlistId: string, itemId: number, mediaType: string, title: string, posterPath: string) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'Not logged in' };
+  if (!viewer) return { error: 'Not logged in' };
 
   const numericId = Number(itemId);
   if (!Number.isInteger(numericId) || numericId <= 0) return { error: 'Invalid media ID.' };
 
-  const { error } = await supabase.from('playlist_items').insert({
-    playlist_id: playlistId, item_id: numericId, media_type: mediaType, title, poster_path: posterPath
-  });
+  // Verify ownership and compute next sequential position
+  const { data: playlist } = await supabase
+    .from('playlists')
+    .select('id, user_id')
+    .eq('id', playlistId)
+    .maybeSingle();
+
+  if (!playlist || playlist.user_id !== viewer.ownerId) {
+    return { error: 'Playlist not found or permission denied.' };
+  }
+
+  const [{ data: existingItem }, { data: lastPosRow }] = await Promise.all([
+    supabase
+      .from('playlist_items')
+      .select('id')
+      .eq('playlist_id', playlistId)
+      .eq('item_id', numericId)
+      .eq('media_type', mediaType)
+      .maybeSingle(),
+    supabase
+      .from('playlist_items')
+      .select('position')
+      .eq('playlist_id', playlistId)
+      .order('position', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  if (existingItem) return { error: 'Already in playlist' };
+
+  const nextPosition = (lastPosRow?.position ?? -1) + 1;
+
+  const { data: inserted, error } = await supabase
+    .from('playlist_items')
+    .insert({
+      playlist_id: playlistId,
+      item_id: numericId,
+      media_type: mediaType,
+      title,
+      poster_path: posterPath || null,
+      position: nextPosition,
+    })
+    .select()
+    .single();
 
   if (error && error.code === '23505') return { error: 'Already in playlist' };
   if (error) return { error: error.message };
+  revalidatePath('/playlists');
+  return { success: true, item: inserted };
+}
+
+export async function reorderPlaylistItems(
+  playlistId: string,
+  orderedItems: Array<{ item_id: number; media_type: string }>
+) {
+  const supabase = await createClient();
+  const viewer = await getActiveViewerContext();
+
+  if (!viewer) return { error: 'Not logged in' };
+
+  const { data: playlist } = await supabase
+    .from('playlists')
+    .select('id, user_id')
+    .eq('id', playlistId)
+    .maybeSingle();
+
+  if (!playlist || playlist.user_id !== viewer.ownerId) {
+    return { error: 'Permission denied.' };
+  }
+
+  await Promise.all(
+    orderedItems.map((entry, idx) =>
+      supabase
+        .from('playlist_items')
+        .update({ position: idx })
+        .eq('playlist_id', playlistId)
+        .eq('item_id', Number(entry.item_id))
+        .eq('media_type', entry.media_type)
+    )
+  );
+
   revalidatePath('/playlists');
   return { success: true };
 }
@@ -772,9 +910,12 @@ export async function unlockAchievement(achievementId: string) {
   const { data: achievement } = await supabase.from('achievements').select('*').eq('id', achievementId).maybeSingle();
   if (!achievement) return { error: 'Achievement not found' };
   
-  await supabase.from('user_achievements').insert({ user_id: user.id, achievement_id: achievementId });
-  if (achievement.points_reward > 0) {
-    await awardPoints(user.id, achievement.points_reward, `Achievement: ${achievement.name}`);
+  await withUserFkRecovery(supabase, user, () =>
+    supabase.from('user_achievements').insert({ user_id: user.id, achievement_id: achievementId })
+  );
+  const unlockPts = achievement.points || achievement.points_reward || 0;
+  if (unlockPts > 0) {
+    await awardPoints(user.id, unlockPts, `Achievement: ${achievement.name}`);
   }
   
   return { success: true, achievement };
@@ -806,16 +947,15 @@ export async function createWatchParty(
   movieId: number, mediaType: string, movieTitle: string, moviePoster: string, serverUrl: string
 ) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'You must be logged in.' };
+  if (!viewer) return { error: 'You must be logged in.' };
 
   // Run garbage collection on abandoned rooms (older than 12 hours) to free resources
   const twelveHoursAgo = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString();
   supabase.from('watch_parties').delete().lt('created_at', twelveHoursAgo).then(() => {});
 
-  const { data: profile } = await supabase.from('profiles').select('display_name, username').eq('id', user.id).maybeSingle();
-  const displayName = profile?.display_name || profile?.username || user.email?.split('@')[0] || 'Host';
+  const displayName = viewer.displayName;
 
   let roomCode = generateRoomCode();
   // Ensure unique
@@ -831,37 +971,92 @@ export async function createWatchParty(
 
   const { data: party, error } = await supabase
     .from('watch_parties')
-    .insert({ host_id: user.id, room_code: roomCode, movie_id: movieId, media_type: mediaType, movie_title: movieTitle, movie_poster: moviePoster, server_url: enforcedServerUrl })
-    .select().single();
+    .insert({
+      host_id: viewer.accountId,
+      room_code: roomCode,
+      movie_id: movieId,
+      media_type: mediaType,
+      movie_title: movieTitle,
+      movie_poster: moviePoster,
+      server_url: enforcedServerUrl,
+    })
+    .select()
+    .single();
 
   if (error) return { error: error.message };
 
-  // Add host as first member
-  await supabase.from('party_members').insert({ party_id: party.id, user_id: user.id, display_name: displayName });
+  await supabase.from('party_members').upsert(
+    {
+      party_id: party.id,
+      user_id: viewer.accountId,
+      display_name: displayName,
+      avatar_url: viewer.avatarUrl,
+      is_active: true,
+    },
+    { onConflict: 'party_id,user_id' }
+  );
 
-  // System message
-  await supabase.from('party_messages').insert({ party_id: party.id, user_id: user.id, display_name: 'System', content: `${displayName} created the watch party!`, message_type: 'system' });
+  const initialSyncState: WatchPartySyncState = {
+    hostViewerId: viewer.viewerId,
+    hostName: displayName,
+    hostColor: viewer.avatarColor,
+    status: 'waiting',
+    isPlaying: false,
+    currentTime: 0,
+    playbackRate: 1,
+    serverUrl: enforcedServerUrl,
+    updatedAtMs: Date.now(),
+  };
+
+  await supabase.from('party_messages').insert([
+    {
+      party_id: party.id,
+      user_id: viewer.accountId,
+      display_name: 'System',
+      content: `${displayName} created the room`,
+      message_type: 'system',
+    },
+    {
+      party_id: party.id,
+      user_id: viewer.accountId,
+      display_name: 'SyncState',
+      content: JSON.stringify(initialSyncState),
+      message_type: 'sync_state',
+    },
+  ]);
 
   return { party, roomCode };
 }
 
 export async function joinWatchParty(roomCode: string) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'You must be logged in.' };
+  if (!viewer) return { error: 'You must be logged in.' };
 
   const { data: party } = await supabase.from('watch_parties').select('*').eq('room_code', roomCode.toUpperCase()).maybeSingle();
   if (!party) return { error: 'Room not found.' };
 
-  const { data: profile } = await supabase.from('profiles').select('display_name, username, avatar_url').eq('id', user.id).maybeSingle();
-  const displayName = profile?.display_name || profile?.username || user.email?.split('@')[0] || 'Viewer';
+  const displayName = viewer.displayName;
 
-  // Upsert member
-  await supabase.from('party_members').upsert({ party_id: party.id, user_id: user.id, display_name: displayName, avatar_url: profile?.avatar_url, is_active: true }, { onConflict: 'party_id,user_id' });
+  await supabase.from('party_members').upsert(
+    {
+      party_id: party.id,
+      user_id: viewer.accountId,
+      display_name: displayName,
+      avatar_url: viewer.avatarUrl,
+      is_active: true,
+    },
+    { onConflict: 'party_id,user_id' }
+  );
 
-  // System message
-  await supabase.from('party_messages').insert({ party_id: party.id, user_id: user.id, display_name: 'System', content: `${displayName} joined the party!`, message_type: 'system' });
+  await supabase.from('party_messages').insert({
+    party_id: party.id,
+    user_id: viewer.accountId,
+    display_name: 'System',
+    content: `${displayName} joined the screening`,
+    message_type: 'system',
+  });
 
   return { party };
 }
@@ -871,51 +1066,164 @@ export async function getWatchParty(roomCode: string) {
   const { data: party } = await supabase.from('watch_parties').select('*').eq('room_code', roomCode.toUpperCase()).maybeSingle();
   if (!party) return { error: 'Room not found' };
 
-  const [{ data: messages }, { data: members }] = await Promise.all([
-    supabase.from('party_messages').select('*').eq('party_id', party.id).order('created_at', { ascending: true }).limit(100),
-    supabase.from('party_members').select('*').eq('party_id', party.id).eq('is_active', true)
+  const [{ data: messages }, { data: members }, { data: syncRow }, viewer] = await Promise.all([
+    supabase
+      .from('party_messages')
+      .select('*')
+      .eq('party_id', party.id)
+      .neq('message_type', 'sync_state')
+      .order('created_at', { ascending: true })
+      .limit(100),
+    supabase.from('party_members').select('*').eq('party_id', party.id).eq('is_active', true),
+    supabase
+      .from('party_messages')
+      .select('id, content')
+      .eq('party_id', party.id)
+      .eq('message_type', 'sync_state')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    getActiveViewerContext(),
   ]);
 
-  const user = await getCurrentUser();
-  return { party, messages: messages || [], members: members || [], currentUserId: user?.id };
+  return {
+    party,
+    messages: messages || [],
+    members: members || [],
+    syncState: parseWatchPartySyncState(syncRow?.content),
+    currentUserId: viewer?.viewerId || viewer?.accountId,
+  };
 }
 
 export async function sendPartyMessage(partyId: string, content: string, messageType: string = 'text') {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'Not logged in' };
+  if (!viewer) return { error: 'Not logged in' };
 
-  const { data: profile } = await supabase.from('profiles').select('display_name, username').eq('id', user.id).maybeSingle();
-  const displayName = profile?.display_name || profile?.username || user.email?.split('@')[0] || 'User';
-
-  const { error } = await supabase.from('party_messages').insert({ party_id: partyId, user_id: user.id, display_name: displayName, content, message_type: messageType });
+  const { error } = await supabase.from('party_messages').insert({
+    party_id: partyId,
+    user_id: viewer.accountId,
+    display_name: messageType === 'system' ? 'System' : viewer.displayName,
+    content,
+    message_type: messageType,
+  });
   if (error) return { error: error.message };
   return { success: true };
 }
 
-export async function updatePartyStatus(partyId: string, status: string) {
+export async function syncPartyState(
+  partyId: string,
+  next: Partial<Pick<WatchPartySyncState, 'status' | 'isPlaying' | 'currentTime' | 'playbackRate' | 'serverUrl'>>
+) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'Not logged in' };
+  if (!viewer) return { error: 'Not logged in' };
 
-  const { error } = await supabase.from('watch_parties').update({ status, started_at: status === 'playing' ? new Date().toISOString() : undefined }).eq('id', partyId).eq('host_id', user.id);
-  if (error) return { error: error.message };
-  return { success: true };
+  const [{ data: party }, { data: syncRow }] = await Promise.all([
+    supabase
+      .from('watch_parties')
+      .select('id, host_id, media_type, movie_id, status, server_url, started_at')
+      .eq('id', partyId)
+      .maybeSingle(),
+    supabase
+      .from('party_messages')
+      .select('id, content')
+      .eq('party_id', partyId)
+      .eq('message_type', 'sync_state')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  if (!party) return { error: 'Room not found' };
+  const existing = parseWatchPartySyncState(syncRow?.content);
+
+  if (party.host_id !== viewer.accountId) {
+    return { error: 'Only the host can control this screening.' };
+  }
+  if (existing?.hostViewerId && existing.hostViewerId !== viewer.viewerId) {
+    return { error: 'Only the host profile can control playback.' };
+  }
+
+  const resolvedServer = next.serverUrl
+    ? resolveWatchPartyUrl(party.media_type, party.movie_id, [], next.serverUrl)
+    : existing?.serverUrl || party.server_url;
+
+  const mergedState: WatchPartySyncState = {
+    hostViewerId: existing?.hostViewerId || viewer.viewerId,
+    hostName: existing?.hostName || viewer.displayName,
+    hostColor: existing?.hostColor ?? viewer.avatarColor,
+    status: next.status ?? existing?.status ?? (party.status === 'playing' ? 'playing' : 'waiting'),
+    isPlaying: next.isPlaying ?? existing?.isPlaying ?? false,
+    currentTime:
+      next.currentTime !== undefined && Number.isFinite(next.currentTime)
+        ? Math.max(0, next.currentTime)
+        : existing?.currentTime ?? 0,
+    playbackRate:
+      next.playbackRate !== undefined && next.playbackRate > 0
+        ? next.playbackRate
+        : existing?.playbackRate ?? 1,
+    serverUrl: resolvedServer,
+    updatedAtMs: Date.now(),
+  };
+
+  const partyUpdates: Record<string, any> = {
+    status: mergedState.status,
+    server_url: mergedState.serverUrl,
+  };
+  if (mergedState.status === 'playing' && !party.started_at) {
+    partyUpdates.started_at = new Date().toISOString();
+  }
+
+  const { error: partyErr } = await supabase
+    .from('watch_parties')
+    .update(partyUpdates)
+    .eq('id', partyId)
+    .eq('host_id', viewer.accountId);
+
+  if (partyErr) return { error: partyErr.message };
+
+  if (syncRow?.id) {
+    const { error: syncErr } = await supabase
+      .from('party_messages')
+      .update({ content: JSON.stringify(mergedState) })
+      .eq('id', syncRow.id);
+    if (syncErr) return { error: syncErr.message };
+  } else {
+    const { error: syncErr } = await supabase.from('party_messages').insert({
+      party_id: partyId,
+      user_id: viewer.accountId,
+      display_name: 'SyncState',
+      content: JSON.stringify(mergedState),
+      message_type: 'sync_state',
+    });
+    if (syncErr) return { error: syncErr.message };
+  }
+
+  return { success: true, state: mergedState };
+}
+
+export async function updatePartyStatus(partyId: string, status: string) {
+  const isPlaying = status === 'playing';
+  return syncPartyState(partyId, {
+    status: isPlaying ? 'playing' : 'waiting',
+    isPlaying,
+  });
 }
 
 export async function updatePlaylist(playlistId: string, name: string, description: string, isPublic: boolean, coverStyle?: string) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'Not logged in' };
+  if (!viewer) return { error: 'Not logged in' };
 
   const { data, error } = await supabase
     .from('playlists')
     .update({ name, description, is_public: isPublic, cover_style: coverStyle, updated_at: new Date().toISOString() })
     .eq('id', playlistId)
-    .eq('user_id', user.id)
+    .eq('user_id', viewer.ownerId)
     .select().single();
 
   if (error) return { error: error.message };
@@ -925,32 +1233,43 @@ export async function updatePlaylist(playlistId: string, name: string, descripti
 
 export async function removeFromPlaylist(playlistId: string, itemId: number, mediaType: string) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'Not logged in' };
+  if (!viewer) return { error: 'Not logged in' };
+
+  const { data: playlist } = await supabase
+    .from('playlists')
+    .select('id, user_id')
+    .eq('id', playlistId)
+    .maybeSingle();
+
+  if (!playlist || playlist.user_id !== viewer.ownerId) {
+    return { error: 'Permission denied.' };
+  }
 
   const { error } = await supabase
     .from('playlist_items')
     .delete()
     .eq('playlist_id', playlistId)
-    .eq('item_id', itemId)
+    .eq('item_id', Number(itemId))
     .eq('media_type', mediaType);
 
   if (error) return { error: error.message };
+  revalidatePath('/playlists');
   return { success: true };
 }
 
 export async function deletePlaylist(playlistId: string) {
   const supabase = await createClient();
-  const user = await getCurrentUser();
+  const viewer = await getActiveViewerContext();
 
-  if (!user) return { error: 'Not logged in' };
+  if (!viewer) return { error: 'Not logged in' };
 
   const { error } = await supabase
     .from('playlists')
     .delete()
     .eq('id', playlistId)
-    .eq('user_id', user.id);
+    .eq('user_id', viewer.ownerId);
 
   if (error) return { error: error.message };
   revalidatePath('/playlists');

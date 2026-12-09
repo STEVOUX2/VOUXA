@@ -7,6 +7,8 @@ import { updateProfile, updatePreferences, deleteReview } from '@/app/actions/us
 import { clearFullHistory } from '@/app/actions/history';
 import { logout } from '@/app/auth/actions';
 import * as LucideIcons from 'lucide-react';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { clearLocalContinueWatching } from '@/lib/utils/continue-watching';
 
 interface ProfileProps {
   initialTab?: 'overview' | 'goals' | 'reviews' | 'settings' | 'preferences';
@@ -27,6 +29,7 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [prefsLoading, setPrefsLoading] = useState(false);
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [isClearingHistory, startClearHistoryTransition] = useTransition();
   const [saved, setSaved] = useState(false);
   const [reviews, setReviews] = useState(initialReviews);
@@ -130,18 +133,21 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
   };
 
   const handleClearHistory = () => {
-    if (confirm('Are you sure you want to clear your entire watch history? This action cannot be undone.')) {
-      startClearHistoryTransition(async () => {
-        const res = await clearFullHistory();
-        if (res.success) {
-          try { localStorage.removeItem('vouxa_continue_watching'); } catch (e) {}
-          showToast('Watch history cleared successfully!', 'success');
-          router.refresh();
-        } else {
-          showToast('Failed to clear history: ' + res.error, 'error');
-        }
-      });
-    }
+    setConfirmClearHistory(true);
+  };
+
+  const executeClearHistory = () => {
+    startClearHistoryTransition(async () => {
+      const res = await clearFullHistory();
+      if (res.success) {
+        clearLocalContinueWatching();
+        setConfirmClearHistory(false);
+        showToast('Watch history cleared successfully!', 'success');
+        router.refresh();
+      } else {
+        showToast('Failed to clear history: ' + res.error, 'error');
+      }
+    });
   };
 
   const navLinks = [
@@ -182,7 +188,7 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
         @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
         @keyframes slideIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
         
-        @media (max-width: 768px) {
+        @media (max-width: 850px) {
           .banner-container { height: calc(130px + env(safe-area-inset-top)) !important; }
           .profile-container { padding: 0 16px calc(116px + env(safe-area-inset-bottom)) !important; }
           .profile-header-row { flex-direction: column !important; align-items: center !important; margin-bottom: 24px !important; gap: 16px !important; }
@@ -272,6 +278,7 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
           .sidebar-link > svg:last-child { display: none !important; }
           
           .account-grid { grid-template-columns: 1fr !important; gap: 14px !important; padding: 18px !important; }
+          .account-grid > div { min-width: 0 !important; overflow-wrap: anywhere !important; }
           .badges-grid { grid-template-columns: 1fr !important; }
           .prefs-grid { grid-template-columns: 1fr !important; gap: 14px !important; }
           .edit-avatar-group { flex-direction: column !important; text-align: center !important; padding: 16px !important; gap: 14px !important; }
@@ -467,9 +474,9 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
                       { label: 'Member Since', value: memberSince },
                       { label: 'Account Type', value: isAdmin ? 'Administrator' : 'Standard Member' },
                     ].map((item, i) => (
-                      <div key={i}>
+                      <div key={i} style={{ minWidth: 0 }}>
                         <div style={{ fontSize: '11px', fontWeight: 600, color: '#4E4E4E', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '6px' }}>{item.label}</div>
-                        <div style={{ fontSize: '15px', fontWeight: 500, color: '#F2F2F0' }}>{item.value}</div>
+                        <div style={{ fontSize: '15px', fontWeight: 500, color: '#F2F2F0', overflowWrap: 'anywhere' }}>{item.value}</div>
                       </div>
                     ))}
                   </div>
@@ -484,25 +491,25 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
                     {/* Progress bar visual */}
                     <div style={{ marginBottom: '24px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-                        <span style={{ fontSize: '13px', color: '#7E7E7E', fontWeight: 500 }}>Movies</span>
-                        <span style={{ fontSize: '13px', color: '#60a5fa', fontWeight: 700 }}>{movieCount}</span>
+                        <span style={{ fontSize: '13px', color: '#9E9890', fontWeight: 500 }}>Movies</span>
+                        <span style={{ fontSize: '13px', color: '#C8A96A', fontWeight: 700 }}>{movieCount}</span>
                       </div>
-                      <div style={{ height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
-                        <div style={{ height: '100%', background: 'linear-gradient(90deg, #60a5fa, #3b82f6)', borderRadius: '3px', width: `${totalWatchedCount > 0 ? (movieCount / totalWatchedCount * 100) : 0}%`, transition: 'width 0.6s ease' }} />
+                      <div style={{ height: '5px', background: 'rgba(236,232,221,0.08)', borderRadius: '999px', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', background: 'linear-gradient(90deg, #9E834E, #C8A96A)', borderRadius: '999px', width: `${totalWatchedCount > 0 ? (movieCount / totalWatchedCount * 100) : 0}%`, transition: 'width 0.6s ease' }} />
                       </div>
                     </div>
                     <div style={{ marginBottom: '24px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-                        <span style={{ fontSize: '13px', color: '#7E7E7E', fontWeight: 500 }}>TV Shows & Anime</span>
-                        <span style={{ fontSize: '13px', color: '#a78bfa', fontWeight: 700 }}>{tvCount}</span>
+                        <span style={{ fontSize: '13px', color: '#9E9890', fontWeight: 500 }}>TV Shows & Anime</span>
+                        <span style={{ fontSize: '13px', color: '#DF8B93', fontWeight: 700 }}>{tvCount}</span>
                       </div>
-                      <div style={{ height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
-                        <div style={{ height: '100%', background: 'linear-gradient(90deg, #a78bfa, #8b5cf6)', borderRadius: '3px', width: `${totalWatchedCount > 0 ? (tvCount / totalWatchedCount * 100) : 0}%`, transition: 'width 0.6s ease' }} />
+                      <div style={{ height: '5px', background: 'rgba(236,232,221,0.08)', borderRadius: '999px', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', background: 'linear-gradient(90deg, #7B1016, #C42B39)', borderRadius: '999px', width: `${totalWatchedCount > 0 ? (tvCount / totalWatchedCount * 100) : 0}%`, transition: 'width 0.6s ease' }} />
                       </div>
                     </div>
-                    <div style={{ paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '13px', color: '#7E7E7E' }}>Total time invested in great stories</span>
-                      <span style={{ fontSize: '16px', fontWeight: 700, color: '#ff6b6b' }}>{hours}h {minutes}m</span>
+                    <div style={{ paddingTop: '16px', borderTop: '1px solid rgba(236,232,221,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '13px', color: '#9E9890' }}>Total screening time</span>
+                      <span style={{ fontSize: '16px', fontWeight: 700, color: '#ECE8DD' }}>{hours}h {minutes}m</span>
                     </div>
                   </div>
                 </div>
@@ -862,6 +869,15 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
           {toast.message}
         </div>
       )}
+      <ConfirmModal
+        isOpen={confirmClearHistory}
+        title="Clear Entire Watch History?"
+        message="This will permanently erase all titles and playback progress from your Watch History and Continue Watching. This action cannot be undone."
+        confirmLabel="Clear History"
+        loading={isClearingHistory}
+        onConfirm={executeClearHistory}
+        onCancel={() => setConfirmClearHistory(false)}
+      />
     </>
   );
 }

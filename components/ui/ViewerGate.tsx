@@ -10,6 +10,8 @@ import Image from 'next/image';
 
 import { useSession } from 'next-auth/react';
 
+import { useRouter } from 'next/navigation';
+
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 import { ArrowUpRight, Check, Pencil, Plus, Users, UserRoundCog } from 'lucide-react';
@@ -18,14 +20,14 @@ import styles from './ViewerGate.module.css';
 
 
 
-import type { Viewer } from '@/lib/viewers';
+import { writeClientViewerCookie, readClientViewerCookie, type Viewer } from '@/lib/viewers';
 
 import { loadViewers, saveViewers } from '@/app/actions/viewers';
 import { VouxaLoader } from './VouxaLoader';
 
 const palettes = ['#7B1016', '#5E0C12', '#49413E', '#685A50', '#343439'];
 
-const ViewerContext = createContext<{ viewer: Viewer | null; open: () => void } | null>(null);
+const ViewerContext = createContext<{ viewer: Viewer | null; isPrimary: boolean; open: () => void } | null>(null);
 
 
 
@@ -171,6 +173,8 @@ export function ViewerGate({ children }: { children: React.ReactNode }) {
 
 function ViewerState({ children, identity }: { children: React.ReactNode; identity: string }) {
 
+  const router = useRouter();
+
   const key = `vouxa:viewers:v1:${identity}`;
 
   const reduce = useReducedMotion();
@@ -182,9 +186,9 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
   const [active, setActive] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
-      return sessionStorage.getItem(`${key}:active`);
+      return sessionStorage.getItem(`${key}:active`) || readClientViewerCookie()?.id || null;
     } catch {
-      return null;
+      return readClientViewerCookie()?.id || null;
     }
   });
 
@@ -232,7 +236,7 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
 
         try {
 
-          selected = sessionStorage.getItem(`${key}:active`);
+          selected = sessionStorage.getItem(`${key}:active`) || readClientViewerCookie()?.id || null;
 
         } catch { /* Selection can remain in memory when storage is unavailable. */ }
 
@@ -242,11 +246,21 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
 
           // with the first remaining profile instead of prompting again.
 
-          const restored = result.profiles.find(p => p.id === selected) || result.profiles[0];
+          const restoredIdx = result.profiles.findIndex(p => p.id === selected);
+          const idx = restoredIdx >= 0 ? restoredIdx : 0;
+          const restored = result.profiles[idx];
 
           setActive(restored.id);
 
           setOpen(false);
+
+          writeClientViewerCookie({
+            id: restored.id,
+            name: restored.name,
+            color: restored.color,
+            isPrimary: idx === 0,
+          });
+          window.dispatchEvent(new CustomEvent('vouxa:viewer-changed', { detail: restored }));
 
           try { sessionStorage.setItem(`${key}:active`, restored.id); } catch { /* Optional preference. */ }
 
@@ -296,6 +310,19 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
 
         try { sessionStorage.removeItem(`${key}:active`); } catch { /* Optional preference. */ }
 
+      } else {
+        const idx = result.profiles.findIndex(p => p.id === active);
+        if (idx >= 0) {
+          const updated = result.profiles[idx];
+          writeClientViewerCookie({
+            id: updated.id,
+            name: updated.name,
+            color: updated.color,
+            isPrimary: idx === 0,
+          });
+          window.dispatchEvent(new CustomEvent('vouxa:viewer-changed', { detail: updated }));
+          router.refresh();
+        }
       }
 
       setEditing(null);
@@ -320,7 +347,18 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
 
     setActive(profile.id);
 
+    const idx = profiles.findIndex(p => p.id === profile.id);
+    writeClientViewerCookie({
+      id: profile.id,
+      name: profile.name,
+      color: profile.color,
+      isPrimary: idx === 0,
+    });
+
     try { sessionStorage.setItem(`${key}:active`, profile.id); } catch { /* In-memory selection still works. */ }
+
+    window.dispatchEvent(new CustomEvent('vouxa:viewer-changed', { detail: profile }));
+    router.refresh();
 
     setDeparting(reduce ? null : profile.id);
 
@@ -328,9 +366,11 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
 
   };
 
-  const viewer = profiles.find(p => p.id === active) || null;
+  const activeIdx = profiles.findIndex(p => p.id === active);
+  const viewer = activeIdx >= 0 ? profiles[activeIdx] : null;
+  const isPrimary = activeIdx <= 0;
 
-  return <ViewerContext.Provider value={{ viewer, open: () => { setDeparting(null); setOrigin(null); setManage(false); setEditing(null); setOpen(true); } }}>
+  return <ViewerContext.Provider value={{ viewer, isPrimary, open: () => { setDeparting(null); setOrigin(null); setManage(false); setEditing(null); setOpen(true); } }}>
 
     <motion.div
 
@@ -416,7 +456,7 @@ function ViewerState({ children, identity }: { children: React.ReactNode; identi
 
         </div>
 
-        <footer className={styles.footer}><span>Profiles saved to your account</span><span>Watchlist and history are shared within your account.</span></footer>
+        <footer className={styles.footer}><span>Profiles saved to your account</span><span>Each profile keeps its own lists, history, and watch party identity.</span></footer>
 
       </motion.section>}
 

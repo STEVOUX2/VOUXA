@@ -34,6 +34,7 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
   const [preloadIndex, setPreloadIndex] = useState<number | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const preloadRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchStartXRef = useRef<number | null>(null);
 
   const advance = useCallback((dir: 1 | -1 = 1) => {
     setDirection(dir);
@@ -82,6 +83,9 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
   if (!movie) return null;
 
   const backdropUrl = getBackdropUrl(movie);
+  const mobilePosterUrl = movie.poster_path
+    ? `https://image.tmdb.org/t/p/w780${movie.poster_path}`
+    : backdropUrl;
   const year = movie.release_date
     ? new Date(movie.release_date).getFullYear()
     : (movie as any).first_air_date
@@ -159,51 +163,103 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
         gap: 12px;
       }
       
-      @media (max-width: 768px) {
+      .hero-mobile-rail {
+        display: none;
+      }
+      .hero-img-mobile {
+        display: none !important;
+      }
+      .hero-img-desktop {
+        display: block !important;
+      }
+      @media (max-width: 850px) {
+        .hero-img-desktop {
+          display: none !important;
+        }
+        .hero-img-mobile {
+          display: block !important;
+        }
         .hero-container {
-          min-height: 100vh !important;
-          min-height: 100dvh !important;
+          min-height: 0 !important;
+          height: min(565px, 70svh) !important;
           align-items: flex-end !important;
-          padding-bottom: 70px !important;
+          padding: 96px 0 18px !important;
         }
         .hero-gradient-overlay {
-          background: linear-gradient(to bottom, rgba(8,8,8,0.1) 0%, rgba(8,8,8,0.5) 50%, rgba(8,8,8,0.8) 80%, #080808 98%) !important;
+          background: linear-gradient(to bottom, rgba(8,8,8,0.72) 0%, rgba(8,8,8,0.08) 28%, rgba(8,8,8,0.65) 66%, #080808 100%) !important;
         }
         .hero-gradient-bottom {
-          background: linear-gradient(to top, #080808 0%, rgba(8,8,8,0.85) 60%, transparent 100%) !important;
-          height: 40vh !important;
+          background: linear-gradient(to top, #080808 0%, rgba(8,8,8,0.92) 44%, transparent 100%) !important;
+          height: 50% !important;
         }
         .hero-content {
-          padding: 0 20px !important;
-          margin-top: 80px !important;
+          padding: 0 14px !important;
+          margin-top: 0 !important;
           max-width: 100% !important;
+          text-align: center;
+        }
+        .hero-eyebrow,
+        .hero-divider,
+        .hero-overview {
+          display: none !important;
         }
         .hero-title {
-          font-size: clamp(2rem, 8vw, 4.75rem) !important;
+          font-size: clamp(1.7rem, 7vw, 2.3rem) !important;
+          margin-bottom: 6px !important;
+          line-height: 1.04 !important;
+          text-align: center;
         }
-        .hero-overview {
-          max-width: 100% !important;
-          -webkit-line-clamp: 2 !important;
-          margin-bottom: 20px !important;
+        .hero-meta-row {
+          justify-content: center !important;
+          margin-bottom: 14px !important;
         }
-      }
-      
-      @media (max-width: 480px) {
         .hero-buttons {
-          flex-direction: column !important;
-          width: 100%;
+          display: grid !important;
+          grid-template-columns: 1.25fr 1fr !important;
+          flex-direction: row !important;
+          width: 100% !important;
           gap: 8px !important;
         }
-        .hero-buttons > * {
-          width: 100%;
+        .hero-buttons > a {
+          width: 100% !important;
+          min-width: 0 !important;
+          min-height: 42px !important;
+          padding: 9px 12px !important;
+          border-radius: 8px !important;
+          font-size: 13.5px !important;
+          justify-content: center !important;
+        }
+        .hero-buttons > a:first-child {
+          background: #ECE8DD !important;
+          color: #080808 !important;
+          font-weight: 700 !important;
+        }
+        .hero-mobile-rail {
+          display: flex;
+          align-items: center;
           justify-content: center;
+          gap: 5px;
+          margin-top: 12px;
         }
       }
     `}</style>
-    <div className="hero-container" style={{ position: 'relative', width: '100%', display: 'flex', alignItems: 'center', overflow: 'hidden' }}>
+    <div
+      className="hero-container"
+      onTouchStart={(e) => { touchStartXRef.current = e.touches?.[0]?.clientX ?? null; }}
+      onTouchEnd={(e) => {
+        if (touchStartXRef.current === null || movies.length <= 1) return;
+        const endX = e.changedTouches?.[0]?.clientX ?? touchStartXRef.current;
+        const delta = endX - touchStartXRef.current;
+        touchStartXRef.current = null;
+        if (Math.abs(delta) > 42) {
+          goTo(activeIndex + (delta < 0 ? 1 : -1));
+        }
+      }}
+      style={{ position: 'relative', width: '100%', display: 'flex', alignItems: 'center', overflow: 'hidden' }}
+    >
 
       {/* ── Hidden preload next image (to ensure smooth transition) ── */}
-      {preloadIndex !== null && movies[preloadIndex] && (
+      {preloadIndex !== null && movies[preloadIndex] && getBackdropUrl(movies[preloadIndex]) && (
         <div style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: -1 }}>
           <Image src={getBackdropUrl(movies[preloadIndex])} alt="" aria-hidden fill sizes="1px" quality={30} fetchPriority="low" />
         </div>
@@ -220,20 +276,37 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
           style={{ position: 'absolute', inset: 0, zIndex: 0 }}
         >
           {/* Use optimized next/image for better LCP */}
-          <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
-            <Image
-              src={backdropUrl}
-              alt={title}
-              fill
-              priority
-              quality={90}
-              sizes="100vw"
-              style={{
-                objectFit: 'cover',
-                objectPosition: 'center 30%',  // shifted down so faces show
-                display: 'block',
-              }}
-            />
+          <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: '#100c0d' }}>
+            {backdropUrl && (
+              <Image
+                className="hero-img-desktop"
+                src={backdropUrl}
+                alt={title}
+                fill
+                priority
+                quality={90}
+                sizes="100vw"
+                style={{
+                  objectFit: 'cover',
+                  objectPosition: 'center 30%',  // shifted down so faces show
+                }}
+              />
+            )}
+            {mobilePosterUrl && (
+              <Image
+                className="hero-img-mobile"
+                src={mobilePosterUrl}
+                alt={title}
+                fill
+                priority
+                quality={88}
+                sizes="100vw"
+                style={{
+                  objectFit: 'cover',
+                  objectPosition: 'center 18%',
+                }}
+              />
+            )}
           </div>
 
           {/* Gradients */}
@@ -257,40 +330,47 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
             exit="exit"
             style={{ width: '100%' }}
           >
-            {/* Type badge */}
-            <div style={{ marginBottom: '14px' }}>
+            {/* Type eyebrow */}
+            <div className="hero-eyebrow" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#C8A96A' }} />
               <span style={{
-                display: 'inline-block', fontFamily: 'Inter, system-ui, sans-serif',
-                fontWeight: 500, fontSize: '11px', letterSpacing: '0.14em',
-                textTransform: 'uppercase', color: '#ECE8DD',
-                background: 'rgba(123,16,22,0.20)', border: '1px solid rgba(123,16,22,0.35)',
-                padding: '3px 10px', borderRadius: '4px',
-              }}>{type}</span>
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontWeight: 600, fontSize: '11px', letterSpacing: '0.2em',
+                textTransform: 'uppercase', color: '#D8CFBE',
+              }}>Featured {type}</span>
             </div>
 
             {/* Title */}
             <h1 className="hero-title" style={{
-              fontFamily: 'Inter, system-ui, sans-serif', fontWeight: 700,
-              lineHeight: 1.02, letterSpacing: '-0.025em',
-              textTransform: 'uppercase', color: '#F2F2F0',
-              margin: '0 0 16px 0', textShadow: '0 25px 80px rgba(0,0,0,0.5)',
+              fontFamily: 'var(--font-display), Georgia, serif', fontWeight: 700,
+              lineHeight: 0.98, letterSpacing: '-0.02em',
+              color: '#ECE8DD',
+              margin: '0 0 18px 0', textShadow: '0 24px 70px rgba(0,0,0,0.65)',
             }}>
               {title}
             </h1>
 
             {/* Metadata */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-              <span style={{ color: '#B1222E', fontWeight: 700, fontSize: '13px' }}>
-                ★ {movie.vote_average ? movie.vote_average.toFixed(1) : '0.0'}
-              </span>
-              <span style={{ color: '#4E4E4E', fontSize: '13px' }}>·</span>
-              <span style={{ color: '#B9B9B9', fontSize: '13px' }}>{year}</span>
-              <span style={{ color: '#4E4E4E', fontSize: '13px' }}>·</span>
-              <span style={{ color: '#7E7E7E', fontSize: '13px' }}>{type}</span>
+            <div className="hero-meta-row" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+              {Number(movie.vote_average) > 0 && (
+                <>
+                  <span style={{ color: '#C8A96A', fontWeight: 600, fontSize: '13px' }}>
+                    ★ {Number(movie.vote_average).toFixed(1)}
+                  </span>
+                  <span style={{ color: '#5A5651', fontSize: '13px' }}>·</span>
+                </>
+              )}
+              {year && (
+                <>
+                  <span style={{ color: '#D8CFBE', fontSize: '13px', fontWeight: 500 }}>{year}</span>
+                  <span style={{ color: '#5A5651', fontSize: '13px' }}>·</span>
+                </>
+              )}
+              <span style={{ color: '#9E9890', fontSize: '13px' }}>{type}</span>
             </div>
 
-            {/* Divider */}
-            <div style={{ width: '36px', height: '1px', background: 'linear-gradient(90deg, rgba(123,16,22,0.9), rgba(123,16,22,0.15))', marginBottom: '16px' }} />
+            {/* Hairline Divider */}
+            <div className="hero-divider" style={{ width: '48px', height: '1px', background: 'linear-gradient(90deg, #C8A96A, rgba(200,169,106,0.12))', marginBottom: '16px' }} />
 
             {/* Overview */}
             <p className="hero-overview" style={{
@@ -340,6 +420,33 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
                 Details
               </Link>
             </div>
+
+            {movies.length > 1 && (
+              <div className="hero-mobile-rail" aria-label="Featured slide navigation">
+                {movies.slice(0, 7).map((_, idx) => {
+                  const isCurrent = idx === (activeIndex % Math.min(movies.length, 7));
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      data-compact="true"
+                      aria-label={`View featured slide ${idx + 1}`}
+                      onClick={() => goTo(idx)}
+                      style={{
+                        width: isCurrent ? '16px' : '4px',
+                        height: '3px',
+                        borderRadius: '2px',
+                        border: 0,
+                        padding: 0,
+                        background: isCurrent ? '#ECE8DD' : 'rgba(236, 232, 221, 0.25)',
+                        transition: 'width 0.25s ease, background 0.25s ease',
+                        cursor: 'pointer',
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            )}
           </motion.div>
         </AnimatePresence>
       </div>

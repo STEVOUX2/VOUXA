@@ -98,13 +98,20 @@ export default async function AdminUsersPage() {
                   {user.created_at ? new Date(user.created_at).toLocaleDateString() : 'N/A'}
                 </td>
                 <td style={{ padding: '20px 24px', textAlign: 'right' }}>
-                  <button style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
-                    Manage
-                  </button>
+                  {user.username ? (
+                    <a
+                      href={`/u/${user.username}`}
+                      style={{ display: 'inline-block', background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: '#F2F2F0', padding: '8px 16px', borderRadius: '8px', textDecoration: 'none', fontSize: '13px', fontWeight: 600 }}
+                    >
+                      View Profile
+                    </a>
+                  ) : (
+                    <span style={{ color: '#555', fontSize: '12px' }}>Active</span>
+                  )}
                 </td>
               </tr>
             ))}
-            {(!profiles || profiles.length === 0) && (
+            {(!mergedUsers || mergedUsers.length === 0) && (
               <tr>
                 <td colSpan={4} style={{ padding: '48px', textAlign: 'center', color: '#7E7E7E' }}>
                   No users found.

@@ -1,6 +1,8 @@
 import { auth } from '@/auth';
+import { getActiveViewerContext } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 import { getPreferences } from '@/app/actions/user';
+import { fetchItemReviews } from '@/lib/supabase/reviews';
 import { getTmdbLanguage } from '@/lib/preferences';
 import { fetchTmdbJson } from '@/lib/tmdb/fetch';
 import { generateMetadata as getSeoMetadata, generateMovieJsonLd } from '@/lib/utils/seo';
@@ -67,7 +69,11 @@ export default async function MovieDetailPage({ params }: { params: Promise<{ id
     ? supabase.from('movies').select('*').eq('id', id).maybeSingle()
     : supabase.from('movies').select('*').eq('tmdb_id', parsedTmdbId).maybeSingle();
 
-  const [{ preferences }, session] = await Promise.all([getPreferences(), auth()]);
+  const [{ preferences }, session, viewer] = await Promise.all([
+    getPreferences(),
+    auth(),
+    getActiveViewerContext(),
+  ]);
   const tmdbLang = getTmdbLanguage(preferences?.language);
 
   const [
@@ -92,36 +98,27 @@ export default async function MovieDetailPage({ params }: { params: Promise<{ id
       .maybeSingle(),
     !isUuid && Number.isInteger(parsedTmdbId) ? fetchTmdbMovie(parsedTmdbId, tmdbLang) : Promise.resolve(null),
     !isUuid && Number.isInteger(parsedTmdbId)
-      ? supabase
-          .from('reviews')
-          .select('*, profiles(display_name, avatar_url, username), review_votes(vote, user_id)')
-          .eq('item_id', parsedTmdbId)
-          .eq('media_type', 'movie')
-          .order('created_at', { ascending: false })
-      : Promise.resolve({ data: [] as any[] }),
+      ? fetchItemReviews(supabase, parsedTmdbId, 'movie')
+      : Promise.resolve({ reviews: [] as any[], error: null }),
   ]);
 
   const movie = movieRes.data;
   const resolvedTmdbId = movie?.tmdb_id ? Number(movie.tmdb_id) : parsedTmdbId;
   const user = session?.user ?? null;
+  const historyOwnerId = viewer?.ownerId || user?.id || null;
 
   // Only run secondary lookups when URL used a DB UUID (where TMDB ID wasn't known upfront) or movie has DB subtitles.
   const [subtitlesRes, tmdbForUuid, reviewsForUuid, historyRes] = await Promise.all([
     movie ? supabase.from('subtitles').select('*').eq('movie_id', movie.id) : Promise.resolve({ data: [] }),
     isUuid && Number.isInteger(resolvedTmdbId) ? fetchTmdbMovie(resolvedTmdbId, tmdbLang) : Promise.resolve(null),
     isUuid && Number.isInteger(resolvedTmdbId)
-      ? supabase
-          .from('reviews')
-          .select('*, profiles(display_name, avatar_url, username), review_votes(vote, user_id)')
-          .eq('item_id', resolvedTmdbId)
-          .eq('media_type', 'movie')
-          .order('created_at', { ascending: false })
-      : Promise.resolve({ data: [] as any[] }),
-    user && Number.isInteger(resolvedTmdbId)
+      ? fetchItemReviews(supabase, resolvedTmdbId, 'movie')
+      : Promise.resolve({ reviews: [] as any[], error: null }),
+    historyOwnerId && Number.isInteger(resolvedTmdbId)
       ? supabase
           .from('user_history')
           .select('last_position, runtime')
-          .eq('user_id', user.id)
+          .eq('user_id', historyOwnerId)
           .eq('tmdb_id', String(resolvedTmdbId))
           .eq('media_type', 'movie')
           .maybeSingle()
@@ -129,7 +126,7 @@ export default async function MovieDetailPage({ params }: { params: Promise<{ id
   ]);
 
   const tmdbDetail = initialTmdbFromParam || tmdbForUuid;
-  const reviews = (isUuid ? reviewsForUuid.data : reviewsFromParam.data) || [];
+  const reviews = (isUuid ? reviewsForUuid.reviews : reviewsFromParam.reviews) || [];
   const servers = serversRes.data || [];
   const homepageCfg = (settingsRes.data?.homepage_config as any) || {};
   const warningText =

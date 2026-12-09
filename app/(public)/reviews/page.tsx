@@ -3,7 +3,7 @@ import { getMyReviews } from '@/app/actions/user';
 import ReviewsClient from './ReviewsClient';
 
 export const metadata = {
-  title: 'My Reviews | VOUXA',
+  title: 'My Reviews',
 };
 
 export default async function MyReviewsPage() {
@@ -12,8 +12,8 @@ export default async function MyReviewsPage() {
 
   if (!user) {
     return (
-      <div style={{ minHeight: '100vh', background: '#080808', paddingTop: '160px', paddingBottom: '120px', fontFamily: 'Inter, system-ui, sans-serif' }}>
-        <div style={{ maxWidth: '600px', margin: '0 auto', textAlign: 'center', padding: '64px', background: 'rgba(255,255,255,0.03)', borderRadius: '24px', border: '1px solid rgba(255,255,255,0.05)' }}>
+      <div style={{ minHeight: '100dvh', background: '#080808', padding: 'clamp(88px, 14vh, 140px) 16px calc(114px + env(safe-area-inset-bottom))', fontFamily: 'Inter, system-ui, sans-serif' }}>
+        <div style={{ maxWidth: '560px', margin: '0 auto', textAlign: 'center', padding: 'clamp(28px, 6vw, 56px) clamp(20px, 5vw, 48px)', background: 'rgba(255,255,255,0.03)', borderRadius: '24px', border: '1px solid rgba(255,255,255,0.06)' }}>
           <div style={{ 
             width: '64px', height: '64px', borderRadius: '50%', background: 'linear-gradient(135deg, #5D0F14, #7B1016)', 
             display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px auto',
@@ -33,9 +33,5 @@ export default async function MyReviewsPage() {
 
   const { reviews } = await getMyReviews();
 
-  return (
-    <div style={{ minHeight: '100vh', background: '#080808', paddingTop: '120px', paddingBottom: '120px', fontFamily: 'Inter, system-ui, sans-serif' }}>
-      <ReviewsClient initialReviews={reviews || []} />
-    </div>
-  );
+  return <ReviewsClient initialReviews={reviews || []} />;
 }

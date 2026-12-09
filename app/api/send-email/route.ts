@@ -8,11 +8,14 @@ import {
   sendOrderConfirmationEmail 
 } from '@/lib/email';
 
-// Secure the route with an admin secret token to prevent unauthorized email spam
-const EMAIL_SECRET = process.env.NEXTAUTH_SECRET || 'bVUvfKqP3rM7nXwZ9aJkL2oS5tYcEhDg8mQpRiWx';
+// Secure the route with an admin secret token configured in environment variables
+const EMAIL_SECRET = process.env.EMAIL_SECRET || process.env.NEXTAUTH_SECRET;
 
 export async function POST(request: Request) {
   try {
+    if (!EMAIL_SECRET) {
+      return NextResponse.json({ error: 'Email service secret is not configured' }, { status: 503 });
+    }
     const body = await request.json();
     const { template, to, name, data, token } = body;
 

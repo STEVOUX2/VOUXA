@@ -1,9 +1,42 @@
 const CACHE_KEYS = [
+  'vouxa_home_cache_v2',
   'vouxa_home_cache',
+  'vouxa_movies_cache_v2',
   'vouxa_movies_cache_v1',
+  'vouxa_tv_cache_v3',
+  'vouxa_tv_cache_v2',
   'vouxa_tv_cache_v1',
+  'vouxa_anime_cache_v2',
   'vouxa_anime_cache_v1',
 ];
+
+export function getCachedTrendingCatalog(limit: number = 12): any[] {
+  if (typeof window === 'undefined') return [];
+  const seen = new Set<string>();
+  const items: any[] = [];
+
+  for (const key of CACHE_KEYS) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const data = parsed?.data || parsed?.payload;
+      const list = Array.isArray(data?.trending) ? data.trending : Array.isArray(data?.hero) ? data.hero : [];
+      for (const item of list) {
+        if (!item?.id || !item?.poster_path) continue;
+        const mediaType = item.media_type === 'tv' ? 'tv' : 'movie';
+        const uid = `${mediaType}-${item.id}`;
+        if (seen.has(uid)) continue;
+        seen.add(uid);
+        items.push({ ...item, media_type: mediaType });
+        if (items.length >= limit) return items;
+      }
+    } catch {
+      // Ignore malformed cache
+    }
+  }
+  return items;
+}
 
 const memorySearchCache = new Map<string, any[]>();
 

@@ -18,8 +18,9 @@ export function WatchClient({ initialMovie, initialSubtitles, idParam, initialRu
   useEffect(() => {
     if (!movie) return;
     
-    // Save exact time every 5 seconds (assuming they are watching)
+    // Save exact time every 5 seconds while tab is visible
     const interval = setInterval(() => {
+      if (document.hidden) return;
       setCurrentRuntime(prev => {
         const next = prev + 5;
         // Fire and forget save
@@ -86,8 +87,8 @@ export function WatchClient({ initialMovie, initialSubtitles, idParam, initialRu
   }
 
   return (
-    <div className="min-h-screen bg-black flex flex-col animate-fade-in pt-40 mt-4">
-      <div className="px-6 md:px-12 pb-4">
+    <div className="min-h-screen bg-black flex flex-col animate-fade-in pt-6 md:pt-28 pb-28">
+      <div className="px-4 md:px-12 pb-4">
         <Link href={`/movie/${movie.id}`} className="text-vtext-secondary hover:text-primary transition-colors inline-flex items-center gap-2 bg-white/5 px-4 py-2 rounded-lg hover:bg-white/10 relative z-10">
           <span>&larr;</span> Back to Details
         </Link>

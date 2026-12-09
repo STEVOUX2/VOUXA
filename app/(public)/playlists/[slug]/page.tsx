@@ -1,109 +1,131 @@
 import { createClient } from '@/utils/supabase/server';
 import { notFound } from 'next/navigation';
-import Link from 'next/link';
-
 import PlaylistDetailClient from './PlaylistDetailClient';
+import { getActiveViewerContext } from '@/lib/auth/session';
+import { slugifyPlaylist } from '@/lib/playlist-themes';
 
-import { auth } from '@/auth';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Helper to slugify a string
-function slugify(text: string): string {
-  return text
-    .toString()
-    .toLowerCase()
-    .replace(/\s+/g, '-')           // Replace spaces with -
-    .replace(/[^\w\-]+/g, '')       // Remove all non-word chars
-    .replace(/\-\-+/g, '-')         // Replace multiple - with single -
-    .replace(/^-+/, '')             // Trim - from start
-    .replace(/-+$/, '');            // Trim - from end
-}
-
-export default async function PlaylistDetailPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function PlaylistDetailPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
   const { slug } = await params;
-  const session = await auth();
+  const viewer = await getActiveViewerContext();
   const supabase = await createClient();
 
-  // Parse the slug: playlist-name-username
-  // Split by hyphens. The last token should be the username
-  const tokens = slug.split('-');
-  if (tokens.length < 2) notFound();
+  let targetPlaylist: any = null;
+  let authorProfile: any = null;
 
-  const authorUsername = tokens[tokens.length - 1];
-  const playlistSlugTarget = tokens.slice(0, tokens.length - 1).join('-');
+  if (UUID_REGEX.test(slug)) {
+    const { data: pl } = await supabase
+      .from('playlists')
+      .select('*')
+      .eq('id', slug)
+      .maybeSingle();
+    targetPlaylist = pl;
+    if (pl) {
+      const { data: prof } = await supabase
+        .from('profiles')
+        .select('id, username, display_name, avatar_url')
+        .eq('id', pl.user_id)
+        .maybeSingle();
+      authorProfile = prof;
+    }
+  } else {
+    const tokens = slug.split('-');
+    if (tokens.length < 2) notFound();
 
-  // 1. Find the author profile
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('username', authorUsername)
-    .single();
+    const authorUsername = tokens[tokens.length - 1];
+    const playlistSlugTarget = tokens.slice(0, tokens.length - 1).join('-');
 
-  if (!profile) {
+    const { data: prof } = await supabase
+      .from('profiles')
+      .select('id, username, display_name, avatar_url')
+      .eq('username', authorUsername)
+      .maybeSingle();
+
+    if (!prof) notFound();
+    authorProfile = prof;
+
+    const { data: playlists } = await supabase
+      .from('playlists')
+      .select('*')
+      .eq('user_id', prof.id);
+
+    targetPlaylist = (playlists || []).find((p) => slugifyPlaylist(p.name) === playlistSlugTarget) || null;
+  }
+
+  if (!targetPlaylist) notFound();
+
+  const isOwner = Boolean(
+    viewer &&
+      (targetPlaylist.user_id === viewer.ownerId ||
+        (viewer.isPrimaryViewer && targetPlaylist.user_id === viewer.accountId))
+  );
+
+  if (!targetPlaylist.is_public && !isOwner) {
     notFound();
   }
 
-  const isOwner = session?.user?.id === profile.id;
-
-  // 2. Fetch all public playlists for this user (or if owner, fetch all playlists including private)
-  const query = supabase
-    .from('playlists')
-    .select('*')
-    .eq('user_id', profile.id);
-    
-  if (!isOwner) {
-    query.eq('is_public', true);
-  }
-
-  const { data: playlists } = await query;
-
-  if (!playlists || playlists.length === 0) notFound();
-
-  // Find the playlist that matches the slug target
-  const targetPlaylist = playlists.find(p => slugify(p.name) === playlistSlugTarget);
-  if (!targetPlaylist) notFound();
-
-  // 3. Fetch playlist items
   const { data: items } = await supabase
     .from('playlist_items')
     .select('*')
     .eq('playlist_id', targetPlaylist.id)
-    .order('position', { ascending: true });
+    .order('position', { ascending: true })
+    .order('added_at', { ascending: true });
 
-  // 4. Fetch TMDB details for the items in parallel
   const KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
   const enrichedItems = await Promise.all(
     (items || []).map(async (item) => {
       try {
+        const tmdbType = item.media_type === 'movie' ? 'movie' : 'tv';
         const res = await fetch(
-          `https://api.tmdb.org/3/${item.media_type}/${item.item_id}?api_key=${KEY}&language=en-US`
+          `https://api.tmdb.org/3/${tmdbType}/${item.item_id}?api_key=${KEY}&language=en-US`
         );
         if (res.ok) {
           const detail = await res.json();
           return {
             ...item,
             tmdb_id: item.item_id,
-            title: detail.title || detail.name,
-            poster_path: detail.poster_path,
+            title: detail.title || detail.name || item.title,
+            poster_path: detail.poster_path || item.poster_path,
             vote_average: detail.vote_average,
             release_date: detail.release_date || detail.first_air_date,
+            runtime: detail.runtime || detail.episode_run_time?.[0] || 0,
           };
         }
       } catch (e) {
         console.error(e);
       }
-      return item;
+      return {
+        ...item,
+        tmdb_id: item.item_id,
+      };
     })
   );
 
-  const displayName = profile.display_name || profile.username || 'User';
+  const displayName =
+    isOwner && viewer && !viewer.isPrimaryViewer
+      ? viewer.displayName
+      : authorProfile?.display_name || authorProfile?.username || viewer?.displayName || 'Curator';
+
+  const resolvedAuthor = authorProfile || {
+    id: targetPlaylist.user_id,
+    username: '',
+    display_name: displayName,
+    avatar_url: null,
+  };
 
   return (
     <PlaylistDetailClient
       playlist={targetPlaylist}
       initialItems={enrichedItems}
       isOwner={isOwner}
-      authorProfile={profile}
+      authorProfile={resolvedAuthor}
       authorDisplayName={displayName}
+      useUsernameSlug={Boolean(resolvedAuthor.username && (viewer?.isPrimaryViewer ?? true))}
     />
   );
 }

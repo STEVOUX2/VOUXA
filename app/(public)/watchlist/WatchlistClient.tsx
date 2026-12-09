@@ -108,37 +108,42 @@ export default function WatchlistClient({ initialItems }: WatchlistClientProps) 
       boxSizing: 'border-box' 
     }}>
       <style>{`
-        @media (max-width: 768px) {
-          .watchlist-page { padding: max(84px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom)) !important; min-height: 100dvh !important; }
-          .watchlist-header { flex-direction: column !important; align-items: flex-start !important; gap: 12px !important; }
-          .watchlist-stats { flex-direction: row !important; flex-wrap: wrap !important; gap: 16px !important; margin-bottom: 24px !important; }
-          .watchlist-controls { flex-direction: column !important; align-items: stretch !important; gap: 14px !important; margin-bottom: 24px !important; }
+        @media (max-width: 850px) {
+          .watchlist-page { padding: max(20px, env(safe-area-inset-top)) 14px calc(110px + env(safe-area-inset-bottom)) !important; min-height: 100dvh !important; }
+          .watchlist-header { flex-direction: column !important; align-items: flex-start !important; gap: 10px !important; }
+          .watchlist-stats { flex-direction: row !important; flex-wrap: wrap !important; gap: 14px !important; margin-bottom: 20px !important; }
+          .watchlist-controls { flex-direction: column !important; align-items: stretch !important; gap: 12px !important; margin-bottom: 20px !important; }
           .watchlist-filters { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; white-space: nowrap; padding-bottom: 4px; }
           .watchlist-filters::-webkit-scrollbar { display: none; }
           .watchlist-filters button { flex-shrink: 0 !important; padding: 8px 16px !important; min-height: 40px; }
           .watchlist-search-sort { flex-direction: column !important; gap: 10px !important; }
           .watchlist-search-sort input, .watchlist-search-sort select { width: 100% !important; min-height: 44px; }
-          .watchlist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 14px !important; }
+          .watchlist-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 14px 9px !important; }
         }
       `}</style>
       <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
         
         {/* Header Section */}
-        <div className="watchlist-header" style={{ display: 'flex', alignItems: 'center', marginBottom: '16px' }}>
-          <div style={{ width: '4px', height: '32px', backgroundColor: '#7B1016', marginRight: '16px', borderRadius: '2px' }}></div>
-          <h1 style={{ fontSize: '32px', fontWeight: 'bold', margin: 0 }}>My Watchlist</h1>
-          <span style={{ 
-            marginLeft: '16px', 
-            backgroundColor: 'rgba(255,255,255,0.05)', 
-            color: '#7E7E7E', 
-            padding: '4px 12px', 
-            borderRadius: '16px', 
-            fontSize: '14px', 
-            fontWeight: '500',
-            border: '1px solid rgba(255,255,255,0.1)'
-          }}>
-            {totalCount} Items
-          </span>
+        <div className="watchlist-header" style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '22px', paddingBottom: '18px', borderBottom: '1px solid var(--hairline, rgba(236, 232, 221, 0.08))' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', fontWeight: 700, letterSpacing: '0.16em', textTransform: 'uppercase', color: 'var(--brass, #C8A96A)' }}>
+            <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'var(--brass, #C8A96A)', display: 'inline-block' }} />
+            Private Queue
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+            <h1 style={{ fontFamily: 'var(--font-display), Georgia, serif', fontSize: 'clamp(1.65rem, 3.5vw, 2.3rem)', fontWeight: 700, margin: 0, color: '#ECE8DD', letterSpacing: '-0.02em' }}>My Watchlist</h1>
+            <span style={{ 
+              backgroundColor: 'rgba(200, 169, 106, 0.1)', 
+              color: 'var(--brass, #C8A96A)', 
+              padding: '4px 12px', 
+              borderRadius: '999px', 
+              fontSize: '12px', 
+              fontWeight: '600',
+              letterSpacing: '0.04em',
+              border: '1px solid rgba(200, 169, 106, 0.25)'
+            }}>
+              {totalCount} Items
+            </span>
+          </div>
         </div>
 
         {/* Stats Row */}
@@ -232,7 +237,7 @@ export default function WatchlistClient({ initialItems }: WatchlistClientProps) 
         ) : filteredItems.length > 0 ? (
           <div className="watchlist-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '24px' }}>
             {filteredItems.map(item => (
-              <MovieCard key={item.id} movie={item} variant="portrait" />
+              <MovieCard key={item.id} movie={item} variant="portrait" gridMode={true} />
             ))}
           </div>
         ) : (

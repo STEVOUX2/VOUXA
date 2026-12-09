@@ -35,251 +35,323 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
   
   const [isHovered, setIsHovered] = useState(false);
   const [watchlistStatus, setWatchlistStatus] = useState<'loading' | 'in' | 'out' | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [isTouch, setIsTouch] = useState(false);
+
+  const cardId = String(movie.tmdb_id || movie.id);
+  const cardMediaType = (movie.media_type || 'movie') as 'movie' | 'tv';
 
   useEffect(() => {
     setIsTouch(window.matchMedia('(hover: none)').matches);
   }, []);
 
   useEffect(() => {
+    const onWatchlistChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ id: string; mediaType: string; inWatchlist: boolean }>).detail;
+      if (detail && detail.id === cardId && detail.mediaType === cardMediaType) {
+        setWatchlistStatus(detail.inWatchlist ? 'in' : 'out');
+      }
+    };
+    window.addEventListener('vouxa:watchlist-changed', onWatchlistChanged);
+    return () => window.removeEventListener('vouxa:watchlist-changed', onWatchlistChanged);
+  }, [cardId, cardMediaType]);
+
+  useEffect(() => {
     if (isHovered && watchlistStatus === null) {
       setWatchlistStatus('loading');
-      checkWatchlist(movie.tmdb_id || movie.id, movie.media_type || 'movie').then(res => {
-        setWatchlistStatus(res.inWatchlist ? 'in' : 'out');
-      });
+      checkWatchlist(cardId, cardMediaType)
+        .then(res => {
+          setWatchlistStatus(res.inWatchlist ? 'in' : 'out');
+        })
+        .catch(() => {
+          setWatchlistStatus('out');
+        });
     }
-  }, [isHovered, watchlistStatus, movie]);
+  }, [isHovered, watchlistStatus, cardId, cardMediaType]);
 
   const handleWatchlistClick = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    
-    if (watchlistStatus === 'loading') return;
-    
-    const mediaType = movie.media_type || 'movie';
-    const id = movie.tmdb_id || movie.id;
-    const prevStatus = watchlistStatus === 'in' ? 'in' : 'out';
-    
-    setWatchlistStatus('loading');
-    
-    if (prevStatus === 'in') {
-      const res = await removeFromWatchlist(id, mediaType);
-      if (res.success) {
-        setWatchlistStatus('out');
-        return;
-      }
-      if (res.error?.toLowerCase().includes('logged in')) {
-        setWatchlistStatus(prevStatus);
-        setAuthOpen(true);
-        return;
-      }
-    } else {
-      const res = await addToWatchlist(id, mediaType);
-      if (res.success) {
-        setWatchlistStatus('in');
-        return;
-      }
-      if (res.error?.toLowerCase().includes('logged in')) {
-        setWatchlistStatus(prevStatus);
-        setAuthOpen(true);
-        return;
-      }
-    }
 
-    const res = await checkWatchlist(id, mediaType);
-    setWatchlistStatus(res.inWatchlist ? 'in' : 'out');
+    if (watchlistStatus === 'loading') return;
+
+    const prevStatus = watchlistStatus === 'in' ? 'in' : 'out';
+    setSaveError(null);
+    setWatchlistStatus('loading');
+
+    try {
+      if (prevStatus === 'in') {
+        const res = await removeFromWatchlist(cardId, cardMediaType);
+        if (res.success) {
+          setWatchlistStatus('out');
+          window.dispatchEvent(new CustomEvent('vouxa:watchlist-changed', {
+            detail: { id: cardId, mediaType: cardMediaType, inWatchlist: false },
+          }));
+          return;
+        }
+        if (res.error?.toLowerCase().includes('logged in')) {
+          setWatchlistStatus(prevStatus);
+          setAuthOpen(true);
+          return;
+        }
+        if (res.error) setSaveError(res.error);
+      } else {
+        const res = await addToWatchlist(cardId, cardMediaType);
+        if (res.success) {
+          setWatchlistStatus('in');
+          window.dispatchEvent(new CustomEvent('vouxa:watchlist-changed', {
+            detail: { id: cardId, mediaType: cardMediaType, inWatchlist: true },
+          }));
+          return;
+        }
+        if (res.error?.toLowerCase().includes('logged in')) {
+          setWatchlistStatus(prevStatus);
+          setAuthOpen(true);
+          return;
+        }
+        if (res.error) setSaveError(res.error);
+      }
+
+      const res = await checkWatchlist(cardId, cardMediaType);
+      setWatchlistStatus(res.inWatchlist ? 'in' : 'out');
+    } catch {
+      setWatchlistStatus(prevStatus);
+      setSaveError('Failed to update watchlist.');
+    }
   };
 
   const imageUrl = isLandscape
-    ? (movie.backdrop_path ? `https://image.tmdb.org/t/p/w500${movie.backdrop_path}` : '/placeholder-backdrop.jpg')
-    : (movie.poster_path ? `https://image.tmdb.org/t/p/w342${movie.poster_path}` : '/placeholder-poster.jpg');
+    ? (movie.backdrop_path ? `https://image.tmdb.org/t/p/w500${movie.backdrop_path}` : '/placeholder-poster.svg')
+    : (movie.poster_path ? `https://image.tmdb.org/t/p/w342${movie.poster_path}` : '/placeholder-poster.svg');
 
   const title = movie.title || movie.name || 'Untitled';
   const rawDate = movie.release_date || movie.first_air_date;
   const year = rawDate ? new Date(rawDate).getFullYear() : '';
   const type = movie.media_type === 'tv' ? 'Series' : 'Film';
 
-  const [isMobile, setIsMobile] = useState(false);
-
-  useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth < 1024);
-    };
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
-  }, []);
-
-  const cardWidth = gridMode 
-    ? '100%' 
-    : (top10Number 
-        ? (isMobile ? '145px' : 'calc(10vw - 23px)') 
-        : (isLandscape ? '300px' : '175px'));
-  const cardHeight = gridMode 
-    ? 'auto' 
-    : (top10Number 
-        ? (isMobile ? '217px' : 'auto') 
-        : (isLandscape ? '169px' : '262px'));
+  const cardWidth = gridMode
+    ? '100%'
+    : top10Number
+      ? 'clamp(144px, calc(11.5vw - 8px), 192px)'
+      : isLandscape
+        ? '300px'
+        : '175px';
+  const cardHeight = gridMode || top10Number ? 'auto' : isLandscape ? '169px' : '262px';
+  const hasRating = Number(movie.vote_average) > 0;
+  const formattedRuntime = (movie as any).runtime_watched !== undefined
+    ? (() => {
+        const secs = Math.floor((movie as any).runtime_watched);
+        const h = Math.floor(secs / 3600);
+        const m = Math.max(1, Math.floor((secs % 3600) / 60));
+        return h > 0 ? `${h}h ${m}m in` : `${m}m in`;
+      })()
+    : null;
 
   return (
     <motion.div
-      className={`home-media-card ${isLandscape ? 'landscape-card' : ''}`}
+      className={`home-media-card ${isLandscape ? 'landscape-card' : ''} ${top10Number !== undefined ? 'top10-card' : ''}`}
+      data-grid={gridMode ? 'true' : undefined}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, delay: Math.min(index * 0.015, 0.15), ease: [0.22, 1, 0.36, 1] }}
-      style={{ flexShrink: 0, cursor: 'pointer', width: cardWidth, position: 'relative' }}
+      style={{
+        flexShrink: 0,
+        cursor: 'pointer',
+        width: cardWidth,
+        position: 'relative',
+        paddingLeft: top10Number !== undefined ? '14px' : undefined,
+      }}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
       <Link href={movie.media_type === 'tv' ? `/tv/${movie.id}` : `/movie/${movie.id}`} style={{ textDecoration: 'none', display: 'block' }}>
-        {/* Card image area */}
+        {/* Archival Sharp Print Frame */}
         <div className="media-image"
           style={{
             position: 'relative',
             width: '100%',
             height: (gridMode || top10Number) ? 0 : cardHeight,
             paddingTop: (gridMode || top10Number) ? '150%' : 0,
-            borderRadius: '14px',
+            borderRadius: '8px',
             overflow: 'hidden',
-            backgroundColor: '#171717',
-            border: '1px solid rgba(255,255,255,0.05)',
-            transition: 'transform 0.3s cubic-bezier(.22,1,.36,1), box-shadow 0.3s cubic-bezier(.22,1,.36,1), border-color 0.3s',
-            transform: (isHovered && !isTouch) ? 'translateY(-6px)' : 'translateY(0)',
-            boxShadow: (isHovered && !isTouch) ? '0 20px 50px rgba(0,0,0,0.5)' : '0 12px 40px rgba(0,0,0,0.35)',
-            borderColor: (isHovered && !isTouch) ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.05)',
+            backgroundColor: '#121214',
+            transition: 'transform 0.32s cubic-bezier(.22,1,.36,1), box-shadow 0.32s cubic-bezier(.22,1,.36,1)',
+            transform: (isHovered && !isTouch) ? 'translateY(-5px)' : 'translateY(0)',
+            boxShadow: (isHovered && !isTouch)
+              ? '0 22px 48px rgba(0,0,0,0.65), inset 0 0 0 1px rgba(236,232,221,0.28)'
+              : '0 10px 28px rgba(0,0,0,0.38)',
           }}
         >
-          <Image src={imageUrl} alt={title} fill sizes={isLandscape ? '300px' : '155px'} style={{ objectFit: 'cover' }} />
+          <Image src={imageUrl} alt={title} fill sizes={isLandscape ? '300px' : '192px'} style={{ objectFit: 'cover' }} />
 
-          {/* Matte gradient overlay — always visible at bottom */}
+          {/* Deep matte vignette */}
           <div style={{
             position: 'absolute', inset: 0,
-            background: isLandscape
-              ? 'linear-gradient(to top, rgba(8,8,8,0.65) 0%, transparent 55%)'
-              : 'linear-gradient(to top, rgba(8,8,8,0.45) 0%, transparent 50%)',
+            background: top10Number !== undefined
+              ? 'linear-gradient(to top, rgba(8,8,8,0.88) 0%, rgba(8,8,8,0.22) 38%, transparent 72%)'
+              : isLandscape
+                ? 'linear-gradient(to top, rgba(8,8,8,0.72) 0%, transparent 58%)'
+                : 'linear-gradient(to top, rgba(8,8,8,0.5) 0%, transparent 45%)',
           }} />
 
-          {/* TOP 10 badge — crimson */}
+          {/* Sculpted Playfair Display Index Numeral for TOP 10 */}
           {top10Number !== undefined && (
-            <div style={{
-              position: 'absolute', top: 0, left: 0,
-              background: 'linear-gradient(135deg, #5D0F14, #7B1016)',
-              color: '#ECE8DD',
-              fontFamily: 'Inter, system-ui, sans-serif',
-              fontWeight: 800,
-              fontSize: '9px',
-              letterSpacing: '0.08em',
-              padding: '4px 8px',
-              borderBottomRightRadius: '8px',
-              zIndex: 10,
-            }}>
-              TOP {String(top10Number).padStart(2, '0')}
+            <div
+              className="top10-numeral"
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                left: '10px',
+                bottom: '8px',
+                zIndex: 12,
+                fontFamily: 'var(--font-display), Georgia, serif',
+                fontWeight: 700,
+                fontStyle: 'italic',
+                fontSize: 'clamp(40px, 4.4vw, 56px)',
+                lineHeight: 0.85,
+                letterSpacing: '-0.05em',
+                color: top10Number === 1 ? '#C8A96A' : '#ECE8DD',
+                textShadow: '0 8px 26px rgba(0,0,0,0.95)',
+                pointerEvents: 'none',
+                userSelect: 'none',
+              }}
+            >
+              {String(top10Number).padStart(2, '0')}
             </div>
           )}
 
-          {/* Radial light — luxury studio effect */}
-          <div style={{
-            position: 'absolute', inset: 0,
-            background: 'radial-gradient(circle at top, rgba(255,255,255,0.04), transparent 60%)',
-            pointerEvents: 'none',
-          }} />
+          {/* Subtle frosted studio action cue on desktop hover */}
+          {top10Number === undefined && isHovered && !isTouch && (
+            <div style={{
+              position: 'absolute',
+              left: '8px',
+              right: '46px',
+              bottom: '8px',
+              zIndex: 12,
+              padding: '5px 10px',
+              borderRadius: '6px',
+              background: 'rgba(12,12,15,0.78)',
+              backdropFilter: 'blur(8px)',
+              border: '1px solid rgba(236,232,221,0.14)',
+              color: '#ECE8DD',
+              fontSize: '11px',
+              fontWeight: 600,
+              letterSpacing: '0.02em',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}>
+              View Screening →
+            </div>
+          )}
         </div>
 
         <style>{`
-          @media (max-width: 600px) {
+          @media (max-width: 850px) {
+            .top10-numeral {
+              font-size: 32px !important;
+              left: 7px !important;
+              bottom: 6px !important;
+            }
             .mc-title {
-              font-size: 11px !important;
+              font-size: 11.5px !important;
               margin-bottom: 2px !important;
             }
             .mc-meta {
-              gap: 3px !important;
+              gap: 4px !important;
             }
             .mc-meta span {
-              font-size: 9px !important;
+              font-size: 9.5px !important;
             }
             .mc-meta-dot {
               font-size: 8px !important;
             }
           }
         `}</style>
-        {/* Text below card */}
+        {/* Clean text below cards */}
         <div style={{ marginTop: '8px', paddingLeft: '2px' }}>
           <h3 className="mc-title" style={{
             fontFamily: 'Inter, system-ui, sans-serif',
             fontWeight: 600,
             fontSize: '13px',
-            color: '#F2F2F0',
-            margin: '0 0 5px 0',
+            color: '#ECE8DD',
+            margin: '0 0 4px 0',
             overflow: 'hidden',
             whiteSpace: 'nowrap',
             textOverflow: 'ellipsis',
-            letterSpacing: '-0.005em',
+            letterSpacing: '-0.01em',
           }}>
             {title}
           </h3>
           <div className="mc-meta" style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
-            <span style={{ color: '#B1222E', fontWeight: 700, fontSize: '11px' }}>
-              ★ {movie.vote_average ? movie.vote_average.toFixed(1) : '0.0'}
-            </span>
-            <span className="mc-meta-dot" style={{ color: '#4E4E4E', fontSize: '11px' }}>·</span>
-            <span style={{ color: '#7E7E7E', fontSize: '11px' }}>{year}</span>
-            <span className="mc-meta-dot" style={{ color: '#4E4E4E', fontSize: '11px' }}>·</span>
-            <span style={{ color: '#7E7E7E', fontSize: '11px' }}>{type}</span>
-            {(movie as any).runtime_watched !== undefined && (
+            {hasRating && (
               <>
-                <span className="mc-meta-dot" style={{ color: '#4E4E4E', fontSize: '11px' }}>·</span>
-                <span style={{ color: '#ff6b6b', fontWeight: 600, fontSize: '11px' }}>
-                  {(() => {
-                    const secs = Math.floor((movie as any).runtime_watched);
-                    const h = Math.floor(secs / 3600);
-                    const m = Math.floor((secs % 3600) / 60);
-                    const s = secs % 60;
-                    if (h > 0) return `${h}h ${m}m ${s}s watched`;
-                    return `${m}m ${s}s watched`;
-                  })()}
+                <span style={{ color: '#C8A96A', fontWeight: 600, fontSize: '11px' }}>
+                  ★ {Number(movie.vote_average).toFixed(1)}
                 </span>
+                {(year || formattedRuntime) && <span className="mc-meta-dot" style={{ color: '#5A5651', fontSize: '11px' }}>·</span>}
+              </>
+            )}
+            {year && <span style={{ color: '#8E8882', fontSize: '11px' }}>{year}</span>}
+            {!hasRating && !year && <span style={{ color: '#8E8882', fontSize: '11px' }}>{type}</span>}
+            {formattedRuntime && (
+              <>
+                {(hasRating || year) && <span className="mc-meta-dot" style={{ color: '#5A5651', fontSize: '11px' }}>·</span>}
+                <span style={{ color: '#DF8B93', fontWeight: 600, fontSize: '11px' }}>{formattedRuntime}</span>
               </>
             )}
           </div>
         </div>
       </Link>
       
-      {/* Watchlist Button Overlay - OUTSIDE of Link for valid HTML */}
+      {/* Watchlist Action Pill Overlay - OUTSIDE of Link for valid HTML */}
       <AnimatePresence>
         {(isHovered && !isTouch) && (
           <motion.button
-            initial={{ opacity: 0, scale: 0.8 }}
+            data-compact="true"
+            initial={{ opacity: 0, scale: 0.85 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            transition={{ duration: 0.2 }}
+            exit={{ opacity: 0, scale: 0.85 }}
+            transition={{ duration: 0.18 }}
             onClick={handleWatchlistClick}
             aria-label={watchlistStatus === 'in' ? 'Remove from Watchlist' : 'Add to Watchlist'}
             style={{
-              position: 'absolute', top: '8px', right: '8px', zIndex: 20,
-              width: '32px', height: '32px', borderRadius: '50%',
-              background: watchlistStatus === 'in' ? 'rgba(123,16,22,0.85)' : 'rgba(255,255,255,0.12)',
-              border: watchlistStatus === 'in' ? '1px solid rgba(123,16,22,0.5)' : '1px solid rgba(255,255,255,0.25)',
+              position: 'absolute',
+              bottom: top10Number !== undefined ? '10px' : '56px',
+              right: '8px',
+              zIndex: 20,
+              width: '30px', height: '30px', borderRadius: '6px',
+              background: saveError
+                ? 'rgba(180,25,35,0.9)'
+                : watchlistStatus === 'in'
+                  ? '#8F1622'
+                  : 'rgba(12,12,15,0.82)',
+              border: saveError
+                ? '1px solid rgba(255,120,120,0.6)'
+                : watchlistStatus === 'in'
+                  ? '1px solid rgba(215,71,85,0.45)'
+                  : '1px solid rgba(236,232,221,0.2)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               cursor: watchlistStatus === 'loading' ? 'wait' : 'pointer',
-              color: '#F2F2F0', backdropFilter: 'blur(10px)',
+              color: '#ECE8DD', backdropFilter: 'blur(10px)',
               WebkitBackdropFilter: 'blur(10px)',
               transition: 'all 0.2s',
-              boxShadow: '0 4px 16px rgba(0,0,0,0.4)'
+              boxShadow: '0 4px 16px rgba(0,0,0,0.45)'
             }}
             onMouseEnter={e => {
               if (watchlistStatus !== 'in' && watchlistStatus !== 'loading') {
-                e.currentTarget.style.background = 'rgba(255,255,255,0.22)';
-                e.currentTarget.style.borderColor = 'rgba(255,255,255,0.4)';
+                e.currentTarget.style.background = 'rgba(255,255,255,0.18)';
+                e.currentTarget.style.borderColor = 'rgba(236,232,221,0.4)';
               }
             }}
             onMouseLeave={e => {
               if (watchlistStatus !== 'in' && watchlistStatus !== 'loading') {
-                e.currentTarget.style.background = 'rgba(255,255,255,0.12)';
-                e.currentTarget.style.borderColor = 'rgba(255,255,255,0.25)';
+                e.currentTarget.style.background = 'rgba(12,12,15,0.82)';
+                e.currentTarget.style.borderColor = 'rgba(236,232,221,0.2)';
               }
             }}
-            title={watchlistStatus === 'in' ? 'Remove from Watchlist' : 'Add to Watchlist'}
+            title={saveError ? saveError : (watchlistStatus === 'in' ? 'Remove from Watchlist' : 'Add to Watchlist')}
           >
             {watchlistStatus === 'loading' ? (
               <div style={{ width: '12px', height: '12px', border: '2px solid rgba(255,255,255,0.2)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />

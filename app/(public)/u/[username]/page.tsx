@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { AchievementShowcase } from './AchievementShowcase';
 import { generateMetadata as getSeoMetadata, generatePersonJsonLd } from '@/lib/utils/seo';
+import { PlaylistCoverArtwork, getPlaylistHref } from '@/lib/playlist-themes';
 
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
@@ -30,7 +31,7 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
   const [{ data: reviews }, { data: favorites }, { data: playlists }, { data: pointsRow }, { count: watchCount }, { data: allAchievements }, { data: earnedAchievements }] = await Promise.all([
     supabase.from('reviews').select('*').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(4),
     supabase.from('user_favorites').select('*').eq('user_id', profile.id).limit(8),
-    supabase.from('playlists').select('*, playlist_items(count)').eq('user_id', profile.id).eq('is_public', true),
+    supabase.from('playlists').select('*, playlist_items(poster_path)').eq('user_id', profile.id).eq('is_public', true),
     supabase.from('user_points').select('total_points').eq('user_id', profile.id).maybeSingle(),
     supabase.from('user_history').select('id', { count: 'exact', head: true }).eq('user_id', profile.id),
     supabase.from('achievements').select('*'),
@@ -135,15 +136,24 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
               <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#F2F2F0', margin: 0 }}>Public Playlists</h2>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '16px' }}>
-              {playlists.map((pl: any) => (
-                <Link key={pl.id} href={`/playlists/${slugify(pl.name)}-${profile.username}`} style={{ textDecoration: 'none' }}>
-                  <div className="playlist-card" style={{ padding: '20px' }}>
-                    <div style={{ fontSize: '28px', marginBottom: '10px' }}>📋</div>
-                    <div style={{ fontWeight: 700, fontSize: '15px', color: '#F2F2F0', marginBottom: '4px' }}>{pl.name}</div>
-                    <div style={{ fontSize: '13px', color: '#7E7E7E' }}>{pl.playlist_items?.[0]?.count || 0} items</div>
-                  </div>
-                </Link>
-              ))}
+              {playlists.map((pl: any) => {
+                const itemsArr = Array.isArray(pl.playlist_items) ? pl.playlist_items : [];
+                const posters = itemsArr.map((pi: any) => pi.poster_path).filter(Boolean);
+                const href = getPlaylistHref(pl, profile.username, true);
+                return (
+                  <Link key={pl.id} href={href} style={{ textDecoration: 'none' }}>
+                    <div className="playlist-card" style={{ padding: '14px', display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      <div style={{ width: '58px', height: '58px', borderRadius: '11px', overflow: 'hidden', flexShrink: 0 }}>
+                        <PlaylistCoverArtwork coverStyle={pl.cover_style} posters={posters} title={pl.name} size="thumb" />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: '15px', color: '#F2F2F0', marginBottom: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pl.name}</div>
+                        <div style={{ fontSize: '12.5px', color: '#8E8E93' }}>{itemsArr.length} {itemsArr.length === 1 ? 'title' : 'titles'}</div>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
           </div>
         )}

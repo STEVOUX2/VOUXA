@@ -1,11 +1,12 @@
 import { login } from './actions';
 import Link from 'next/link';
 
-export default function LoginPage({
+export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: { error?: string };
+  searchParams: Promise<{ error?: string }>;
 }) {
+  const { error } = await searchParams;
   return (
     <div className="rounded-3xl border border-vborder/50 bg-surface/80 p-10 shadow-2xl backdrop-blur-md">
       <div className="mb-10 text-center space-y-3">
@@ -15,9 +16,9 @@ export default function LoginPage({
         <p className="text-vtext-secondary">Sign in to your account</p>
       </div>
 
-      {searchParams.error && (
+      {error && (
         <div className="mb-6 rounded-md bg-danger/10 p-4 text-sm text-danger border border-danger/20">
-          {searchParams.error}
+          {error}
         </div>
       )}
 

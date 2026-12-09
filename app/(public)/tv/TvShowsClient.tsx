@@ -3,10 +3,20 @@
 import { useState, useEffect } from 'react';
 import { HeroSection } from '@/components/ui/HeroSection';
 import { CategoryRow } from '@/components/ui/CategoryRow';
+import { EditorialSpotlight } from '@/components/ui/EditorialSpotlight';
+import { MobileHomeHeader } from '@/components/ui/MobileHomeHeader';
 import { VouxaLoader } from '@/components/ui/VouxaLoader';
+import { pickAcclaimedSpotlight, useHourlySlot } from '@/lib/utils/spotlight';
 
-const TV_CACHE_KEY = 'vouxa_tv_cache_v1';
+const TV_CACHE_KEY = 'vouxa_tv_cache_v3';
 const CACHE_TTL = 5 * 60 * 1000;
+
+function isAnimeShow(m: any): boolean {
+  const genres: number[] = Array.isArray(m?.genre_ids) ? m.genre_ids : [];
+  const countries: string[] = Array.isArray(m?.origin_country) ? m.origin_country : [];
+  const isJa = m?.original_language === 'ja' || countries.includes('JP');
+  return genres.includes(16) && isJa;
+}
 
 interface TvData {
   hero: any[];
@@ -24,13 +34,14 @@ interface TvData {
 export function TvShowsClient() {
   const [data, setData] = useState<TvData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const spotlightOffset = useHourlySlot();
 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(TV_CACHE_KEY);
       if (raw) {
         const { ts, payload } = JSON.parse(raw);
-        if (Date.now() - ts < CACHE_TTL && payload) {
+        if (Date.now() - ts < CACHE_TTL && payload?.hero?.length > 0) {
           setData(payload);
           return;
         }
@@ -42,7 +53,7 @@ export function TvShowsClient() {
 
     const get = (endpoint: string) =>
       fetch(`https://api.tmdb.org/3/${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${KEY}&language=en-US`, {
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(8000),
       })
         .then(r => r.ok ? r.json() : Promise.reject(r.status))
         .then(j => (j.results || j).map((m: any) => ({ ...m, media_type: 'tv' })))
@@ -50,45 +61,54 @@ export function TvShowsClient() {
 
     const phase2Promise = Promise.all([
       get('tv/popular'),
-      get('tv/top_rated'),
-      get('discover/tv?with_genres=10759'),
-      get('discover/tv?with_genres=35'),
-      get('discover/tv?with_genres=10765'),
+      get('discover/tv?sort_by=vote_average.desc&vote_count.gte=2500&without_genres=16'),
+      get('discover/tv?with_genres=10759&without_genres=16'),
+      get('discover/tv?with_genres=35&without_genres=16'),
+      get('discover/tv?with_genres=10765&without_genres=16'),
       get('discover/tv?with_genres=16'),
-      get('discover/tv?with_genres=18'),
-      get('discover/tv?with_genres=80'),
+      get('discover/tv?with_genres=18&without_genres=16'),
+      get('discover/tv?with_genres=80&without_genres=16'),
     ]);
 
-    get('trending/tv/day').then((trending) => {
-      const basePayload: TvData = {
-        hero: trending.slice(0, 20),
-        trending: trending.slice(0, 20),
-        popular: [],
-        topRated: [],
-        action: [],
-        comedy: [],
-        scifi: [],
-        animation: [],
-        drama: [],
-        crime: [],
-      };
-      setData(basePayload);
+    get('trending/tv/day').then((rawTrending) => {
+      const trending = rawTrending.filter((m: any) => !isAnimeShow(m));
+      const initialTrending = (trending.length ? trending : rawTrending).slice(0, 20);
+      if (initialTrending.length > 0) {
+        setData({
+          hero: initialTrending,
+          trending: initialTrending,
+          popular: [],
+          topRated: [],
+          action: [],
+          comedy: [],
+          scifi: [],
+          animation: [],
+          drama: [],
+          crime: [],
+        });
+      }
 
       phase2Promise.then(([popular, topRated, action, comedy, scifi, animation, drama, crime]) => {
+        const cleanTrending = trending.length ? trending : rawTrending;
+        const cleanPopular = popular.filter((m: any) => !isAnimeShow(m));
+        const cleanTopRated = topRated.filter((m: any) => !isAnimeShow(m));
+        const fallbackHero = cleanTrending.length ? cleanTrending : cleanPopular.length ? cleanPopular : cleanTopRated;
         const payload: TvData = {
-          hero: trending.slice(0, 20),
-          trending: trending.slice(0, 20),
-          popular: popular.slice(0, 20),
-          topRated: topRated.slice(0, 20),
-          action: action.slice(0, 20),
-          comedy: comedy.slice(0, 20),
-          scifi: scifi.slice(0, 20),
-          animation: animation.slice(0, 20),
-          drama: drama.slice(0, 20),
-          crime: crime.slice(0, 20),
+          hero: fallbackHero.slice(0, 20),
+          trending: cleanTrending.slice(0, 20),
+          popular: cleanPopular.slice(0, 20),
+          topRated: cleanTopRated.slice(0, 20),
+          action: action.filter((m: any) => !isAnimeShow(m)).slice(0, 20),
+          comedy: comedy.filter((m: any) => !isAnimeShow(m)).slice(0, 20),
+          scifi: scifi.filter((m: any) => !isAnimeShow(m)).slice(0, 20),
+          animation: animation.filter((m: any) => !isAnimeShow(m)).slice(0, 20),
+          drama: drama.filter((m: any) => !isAnimeShow(m)).slice(0, 20),
+          crime: crime.filter((m: any) => !isAnimeShow(m)).slice(0, 20),
         };
         setData(payload);
-        try { localStorage.setItem(TV_CACHE_KEY, JSON.stringify({ ts: Date.now(), payload })); } catch {}
+        if (payload.hero.length > 0) {
+          try { localStorage.setItem(TV_CACHE_KEY, JSON.stringify({ ts: Date.now(), payload })); } catch {}
+        }
       });
     }).catch(() => setError('Failed to load TV shows'));
   }, []);
@@ -101,8 +121,17 @@ export function TvShowsClient() {
     return <VouxaLoader fullScreen={true} />;
   }
 
+  const spotlightMovie = pickAcclaimedSpotlight(
+    [...data.trending, ...data.popular, ...data.topRated].filter((m) => !isAnimeShow(m)),
+    data.hero[0]?.id,
+    spotlightOffset,
+    1000,
+    7.6
+  );
+
   return (
     <div style={{ background: '#080808', minHeight: '100vh', overflowX: 'hidden', position: 'relative' }}>
+      <MobileHomeHeader />
       <HeroSection movies={data.hero} />
 
       <style>{`
@@ -118,74 +147,67 @@ export function TvShowsClient() {
           display: none;
         }
         @media (min-width: 1024px) {
-          .desktop-watermark {
-            display: block;
-            position: fixed;
-            top: 75%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 18vw;
-            font-weight: 900;
-            color: transparent;
-            -webkit-text-stroke: 2px rgba(16,84,123,0.05);
-            pointer-events: none;
-            z-index: 0;
-            white-space: nowrap;
-            letter-spacing: -0.02em;
-          }
           .desktop-section-header {
             display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 0 4%;
-            margin-bottom: 24px;
-            margin-top: -32px;
+            flex-direction: column;
+            align-items: flex-start;
+            padding: 0 48px;
+            margin-bottom: 12px;
+            margin-top: -12px;
             position: relative;
             z-index: 10;
           }
-          .desktop-title {
-            font-size: 56px;
-            font-weight: 900;
-            color: #fff;
-            letter-spacing: -0.03em;
+          .desktop-eyebrow {
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.22em;
             text-transform: uppercase;
+            color: #C8A96A;
+            margin-bottom: 6px;
+          }
+          .desktop-title {
+            font-family: var(--font-display), Georgia, serif;
+            font-size: 40px;
+            font-weight: 600;
+            color: #ECE8DD;
+            letter-spacing: -0.025em;
             margin: 0;
           }
           .desktop-title span {
-            color: #10547B;
+            color: #D8CFBE;
+            font-style: italic;
           }
         }
-        @media (max-width: 768px) {
+        @media (max-width: 850px) {
           .tv-content-wrap {
-            padding-bottom: 60px !important;
+            padding-bottom: 48px !important;
           }
           .home-section {
-            margin-top: 32px !important;
+            margin-top: 22px !important;
           }
         }
       `}</style>
 
-      <div className="desktop-watermark">SERIES</div>
-
       <div className="tv-content-wrap">
-        <div style={{ position: 'relative', height: 0, overflow: 'visible' }}>
-          <div style={{ position: 'absolute', top: '-250px', left: '50%', transform: 'translateX(-50%)', width: '1000px', height: '500px', background: 'radial-gradient(50% 50% at 50% 50%, rgba(16,84,123,0.18) 0%, transparent 100%)', pointerEvents: 'none' }} />
-        </div>
-
         <div className="desktop-section-header">
-          <h1 className="desktop-title">Explore <span>Series</span></h1>
+          <span className="desktop-eyebrow">Episodic Editions</span>
+          <h1 className="desktop-title">Television <span>Series</span></h1>
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Trending Now" movies={data.trending} variant="portrait" />
+          <CategoryRow title="Trending Now" eyebrow="On Air Tonight" movies={data.trending} variant="portrait" />
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Popular Shows" movies={data.popular} variant="portrait" />
+          <CategoryRow title="Popular Shows" eyebrow="Most Followed" movies={data.popular} variant="portrait" />
         </div>
 
+        {spotlightMovie && (
+          <EditorialSpotlight movie={spotlightMovie} eyebrow="Prestige Television" />
+        )}
+
         <div className="home-section">
-          <CategoryRow title="Top Rated" movies={data.topRated} variant="portrait" />
+          <CategoryRow title="Top Rated" eyebrow="Modern Classics" movies={data.topRated} variant="portrait" />
         </div>
 
         <div className="home-section">
@@ -205,11 +227,11 @@ export function TvShowsClient() {
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Drama" movies={data.drama} variant="portrait" />
+          <CategoryRow title="Drama" eyebrow="Character Studies" movies={data.drama} variant="portrait" />
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Crime" movies={data.crime} variant="portrait" />
+          <CategoryRow title="Crime" eyebrow="Dark Mysteries" movies={data.crime} variant="portrait" />
         </div>
 
       </div>

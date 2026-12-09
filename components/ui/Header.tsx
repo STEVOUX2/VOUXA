@@ -54,16 +54,27 @@ export function Header({ isAdmin = false }: { isAdmin?: boolean }) {
       setMobileProfile(false);
     };
     scroll();
+    const openSearch = () => {
+      if (account.current) account.current.open = false;
+      setMobileOpen(false);
+      setMobileProfile(false);
+      setSearchOpen(true);
+    };
     window.addEventListener('scroll', scroll, { passive: true });
+    window.addEventListener('vouxa:open-search', openSearch);
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', escape);
-    return () => { window.removeEventListener('scroll', scroll); document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+    return () => { window.removeEventListener('scroll', scroll); window.removeEventListener('vouxa:open-search', openSearch); document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
   }, []);
   if (pathname.startsWith('/watch-party/')) return null;
   const active = (href: string) => href === '/' ? pathname === '/' : pathname.startsWith(href);
   const letter = (viewer?.viewer?.name || user?.name || user?.email || 'U')[0].toUpperCase();
+  const viewerPalettes = ['#7B1016', '#5E0C12', '#49413E', '#685A50', '#343439'];
+  const activeViewer = viewer?.viewer;
+  const showViewerMonogram = Boolean(activeViewer && !viewer?.isPrimary);
+  const monogramBg = activeViewer && !viewer?.isPrimary ? viewerPalettes[activeViewer.color % viewerPalettes.length] : undefined;
 
-  const selectedNav = mobileProfile ? 3 : pathname === '/watch-party' ? 2 : pathname === '/favorites' ? 1 : pathname === '/' ? 0 : pathname.startsWith('/profile') ? 3 : -1;
+  const selectedNav = searchOpen ? 1 : mobileProfile ? 4 : pathname === '/watch-party' ? 3 : pathname === '/favorites' ? 2 : pathname === '/' ? 0 : pathname.startsWith('/profile') ? 4 : -1;
 
   return <>
     <header className={`${styles.header} ${!isAdmin ? styles.publicHeader : ''} ${scrolled || mobileOpen ? styles.scrolled : ''}`}>
@@ -76,7 +87,7 @@ export function Header({ isAdmin = false }: { isAdmin?: boolean }) {
         <button className={styles.icon} aria-label="Search titles" onClick={() => { close(); setSearchOpen(true); }}><Search size={23} strokeWidth={1.7} /></button>
         {user ? <details ref={account} className={styles.account} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
           <summary aria-label="Account menu" className={styles.accountTrigger} onClick={() => setMobileOpen(false)}>
-            <span className={styles.avatar}>{user.image ? <Image src={user.image} alt="" width={40} height={40} /> : letter}</span><ChevronDown size={16} />
+            <span className={styles.avatar} style={monogramBg ? { background: monogramBg } : undefined}>{!showViewerMonogram && user.image ? <Image src={user.image} alt="" width={40} height={40} /> : letter}</span><ChevronDown size={16} />
           </summary>
           <div className={styles.dropdown}>
             <div className={styles.identity}><strong>{viewer?.viewer?.name || user.name || 'Your account'}</strong><span>{user.email}</span></div>
@@ -99,7 +110,7 @@ export function Header({ isAdmin = false }: { isAdmin?: boolean }) {
         <motion.nav initial={{ opacity: 0, x: '-50%', y: reduceMotion ? 0 : 24, scale: reduceMotion ? 1 : .97 }} animate={{ opacity: 1, x: '-50%', y: 0, scale: 1 }} exit={{ opacity: 0, x: '-50%', y: reduceMotion ? 0 : 16, scale: reduceMotion ? 1 : .98 }} transition={{ duration: reduceMotion ? 0 : .28, ease: [.22, 1, .36, 1] }} className={styles.profileSheet} aria-label="Profile and navigation">
           <div className={styles.sheetHandle} aria-hidden="true" />
           <div className={styles.sheetTitle}>
-            <span className={styles.avatar}>{letter}</span>
+            <span className={styles.avatar} style={monogramBg ? { background: monogramBg } : undefined}>{!showViewerMonogram && user?.image ? <Image src={user.image} alt="" width={48} height={48} /> : letter}</span>
             <div className={styles.sheetAccount}><strong>{viewer?.viewer?.name || user?.name || 'Welcome to Vouxa'}</strong><span>{user?.email || 'Sign in to make it yours'}</span></div>
             <button onClick={() => setMobileProfile(false)} aria-label="Close profile menu"><X size={18} /></button>
           </div>
@@ -115,10 +126,11 @@ export function Header({ isAdmin = false }: { isAdmin?: boolean }) {
       </AnimatePresence>
       <nav className={styles.bottomNav} aria-label="Mobile navigation" data-selected={selectedNav}>
         <motion.span aria-hidden="true" className={styles.navHighlight} initial={false} animate={{ x: `${Math.max(selectedNav, 0) * 100}%`, opacity: selectedNav < 0 ? 0 : 1 }} transition={{ duration: reduceMotion ? 0 : .34, ease: [.22, 1, .36, 1] }} />
-        <Link href="/" onClick={close} aria-current={pathname === '/' ? 'page' : undefined}><Home size={21} /><span>Home</span></Link>
-        <Link href="/favorites" onClick={close} aria-current={pathname === '/favorites' ? 'page' : undefined}><Heart size={21} /><span>Favorites</span></Link>
-        <Link href="/watch-party" onClick={close} aria-current={pathname === '/watch-party' ? 'page' : undefined}><Film size={21} /><span>Watch Party</span></Link>
-        <button onClick={() => setMobileProfile(!mobileProfile)} aria-expanded={mobileProfile} aria-label="Open profile menu"><UserRound size={21} /><span>Profile</span></button>
+        <Link href="/" onClick={close} aria-current={pathname === '/' ? 'page' : undefined}><Home size={20} /><span>Home</span></Link>
+        <button onClick={() => { close(); setSearchOpen(true); }} aria-expanded={searchOpen} aria-label="Search titles"><Search size={20} /><span>Search</span></button>
+        <Link href="/favorites" onClick={close} aria-current={pathname === '/favorites' ? 'page' : undefined}><Heart size={20} /><span>Favorites</span></Link>
+        <Link href="/watch-party" onClick={close} aria-current={pathname === '/watch-party' ? 'page' : undefined}><Film size={20} /><span>Party</span></Link>
+        <button onClick={() => { setSearchOpen(false); setMobileProfile(!mobileProfile); }} aria-expanded={mobileProfile} aria-label="Open profile menu"><UserRound size={20} /><span>Profile</span></button>
       </nav>
     </>}
     <dialog ref={signoutDialog} className={styles.signoutDialog} aria-labelledby="signout-title" aria-describedby="signout-description" onCancel={event => { if (signingOut) event.preventDefault(); }}>

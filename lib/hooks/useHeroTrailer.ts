@@ -55,15 +55,10 @@ export function useHeroTrailer(trailerKey: string | null, isPlayerOpen: boolean)
 
   const handleIframeLoad = useCallback(() => {
     if (!iframeRef.current?.contentWindow) return;
-    // Register for YouTube IFrame API state events cleanly without forcing a second playVideo flash.
+    // Register for YouTube IFrame API state events; reveal only after playerState === 1 confirms active playback.
     iframeRef.current.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*');
     if (muted) sendYtCmd('mute');
-    // Safety fallback in case cross-origin YouTube suppresses infoDelivery; still wait past HUD fade-out.
-    clearFadeTimer();
-    fadeTimerRef.current = setTimeout(() => {
-      if (!isPlayerOpen) setShowTrailer(true);
-    }, 2400);
-  }, [muted, sendYtCmd, clearFadeTimer, isPlayerOpen]);
+  }, [muted, sendYtCmd]);
 
   useEffect(() => {
     if (!trailerKey) return;

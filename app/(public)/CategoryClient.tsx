@@ -70,64 +70,51 @@ export function CategoryClient({ title, endpoint }: CategoryClientProps) {
         gap: 28px 14px;
         align-items: start;
       }
-      @media (max-width: 768px) {
+      @media (max-width: 850px) {
         .category-container {
-          padding: 80px 16px 60px !important;
+          padding: max(24px, env(safe-area-inset-top)) 14px calc(114px + env(safe-area-inset-bottom)) !important;
         }
         .category-title-header {
-          margin-bottom: 36px !important;
+          margin-bottom: 28px !important;
           height: auto !important;
-          min-height: 80px !important;
+          min-height: 64px !important;
         }
         .category-title-text {
-          font-size: 32px !important;
+          font-size: 30px !important;
         }
         .category-subtitle-text {
           font-size: 13px !important;
           margin-top: 4px !important;
         }
         .category-grid {
-          grid-template-columns: repeat(3, 1fr) !important;
-          gap: 16px 8px !important;
+          grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+          gap: 14px 8px !important;
         }
       }
     `}</style>
     <div className="category-container" style={{ background: '#080808', minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif' }}>
       
-      {/* ── Title Header with Floating Glows ── */}
-      <div className="category-title-header" style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'visible' }}>
-        
-        {/* Floating Glowing Orbs Behind */}
-        <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: '100%', height: '100%', pointerEvents: 'none', zIndex: 0, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-          <div style={{ position: 'absolute', width: '400px', height: '400px', background: 'radial-gradient(circle, rgba(123,16,22,0.2) 0%, transparent 60%)', animation: 'float1 8s ease-in-out infinite' }} />
-          <div style={{ position: 'absolute', width: '500px', height: '500px', background: 'radial-gradient(circle, rgba(93,15,20,0.15) 0%, transparent 60%)', animation: 'float2 12s ease-in-out infinite' }} />
-        </div>
-        <style>{`
-          @keyframes float1 { 0%, 100% { transform: translate(-20%, -10%) scale(1); } 50% { transform: translate(10%, 15%) scale(1.1); } }
-          @keyframes float2 { 0%, 100% { transform: translate(15%, 5%) scale(1); } 50% { transform: translate(-15%, -15%) scale(1.05); } }
-        `}</style>
-
-        {/* Text Container with Bar */}
-        <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: '24px' }}>
-          <div style={{ width: '4px', height: '64px', background: 'linear-gradient(180deg, #7B1016, #5D0F14)', borderRadius: '999px' }} />
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-            <h1 className="category-title-text" style={{ 
-              fontWeight: 800, color: '#F2F2F0', 
-              margin: '0 0 8px 0', letterSpacing: '-0.02em', textTransform: 'uppercase',
-              lineHeight: 1,
-              textAlign: 'center'
-            }}>
-              {title}
-            </h1>
-            <p className="category-subtitle-text" style={{ margin: 0, color: '#999', letterSpacing: '0.02em', fontWeight: 400, textAlign: 'center' }}>
-              {title.toLowerCase() === 'movies' && 'Discover cinematic masterpieces and blockbuster hits.'}
-              {title.toLowerCase() === 'tv shows' && 'Binge-worthy series and acclaimed television.'}
-              {title.toLowerCase() === 'anime' && 'Explore visually stunning animated worlds and epics.'}
-              {title.toLowerCase() === 'watchlist' && 'Your curated collection of titles to watch next.'}
-              {title.toLowerCase() === 'history' && 'A look back at your previously watched journey.'}
-            </p>
-          </div>
-        </div>
+      {/* Editorial Category Header */}
+      <div className="category-title-header" style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', borderBottom: '1px solid rgba(236, 232, 221, 0.08)', paddingBottom: '28px' }}>
+        <span style={{ fontSize: '10px', fontWeight: 600, letterSpacing: '0.22em', textTransform: 'uppercase', color: '#C8A96A', marginBottom: '10px' }}>
+          VOUXA Archive
+        </span>
+        <h1 className="category-title-text" style={{
+          fontFamily: 'var(--font-display), Georgia, serif',
+          fontWeight: 600, color: '#ECE8DD',
+          margin: '0 0 10px 0', letterSpacing: '-0.025em',
+          lineHeight: 1.05,
+          textAlign: 'center',
+        }}>
+          {title}
+        </h1>
+        <p className="category-subtitle-text" style={{ margin: 0, color: '#9E9890', letterSpacing: '0.01em', fontWeight: 400, textAlign: 'center' }}>
+          {title.toLowerCase() === 'movies' && 'Discover cinema milestones, recent releases, and modern classics.'}
+          {title.toLowerCase() === 'tv shows' && 'Binge-worthy episodic series and acclaimed television.'}
+          {title.toLowerCase() === 'anime' && 'Visually striking animated worlds, epics, and theatrical features.'}
+          {title.toLowerCase() === 'watchlist' && 'Your curated collection of titles saved for later.'}
+          {title.toLowerCase() === 'history' && 'A look back at your previously watched screenings.'}
+        </p>
       </div>
 
       {loading ? (

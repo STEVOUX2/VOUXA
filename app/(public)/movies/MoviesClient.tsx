@@ -3,9 +3,12 @@
 import { useState, useEffect } from 'react';
 import { HeroSection } from '@/components/ui/HeroSection';
 import { CategoryRow } from '@/components/ui/CategoryRow';
+import { EditorialSpotlight } from '@/components/ui/EditorialSpotlight';
+import { MobileHomeHeader } from '@/components/ui/MobileHomeHeader';
 import { VouxaLoader } from '@/components/ui/VouxaLoader';
+import { pickAcclaimedSpotlight, useHourlySlot } from '@/lib/utils/spotlight';
 
-const MOVIES_CACHE_KEY = 'vouxa_movies_cache_v1';
+const MOVIES_CACHE_KEY = 'vouxa_movies_cache_v2';
 const CACHE_TTL = 5 * 60 * 1000;
 
 interface MoviesData {
@@ -24,13 +27,14 @@ interface MoviesData {
 export function MoviesClient() {
   const [data, setData] = useState<MoviesData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const spotlightOffset = useHourlySlot();
 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(MOVIES_CACHE_KEY);
       if (raw) {
         const { ts, payload } = JSON.parse(raw);
-        if (Date.now() - ts < CACHE_TTL && payload) {
+        if (Date.now() - ts < CACHE_TTL && payload?.hero?.length > 0) {
           setData(payload);
           return;
         }
@@ -42,7 +46,7 @@ export function MoviesClient() {
 
     const get = (endpoint: string) =>
       fetch(`https://api.tmdb.org/3/${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${KEY}&language=en-US`, {
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(8000),
       })
         .then(r => r.ok ? r.json() : Promise.reject(r.status))
         .then(j => (j.results || j).map((m: any) => ({ ...m, media_type: 'movie' })))
@@ -50,7 +54,7 @@ export function MoviesClient() {
 
     const phase2Promise = Promise.all([
       get('movie/popular'),
-      get('movie/top_rated'),
+      get('discover/movie?sort_by=vote_average.desc&vote_count.gte=4000&without_genres=99,10770'),
       get('discover/movie?with_genres=28'),
       get('discover/movie?with_genres=35'),
       get('discover/movie?with_genres=878'),
@@ -60,23 +64,25 @@ export function MoviesClient() {
     ]);
 
     get('trending/movie/day').then((trending) => {
-      const basePayload: MoviesData = {
-        hero: trending.slice(0, 20),
-        trending: trending.slice(0, 20),
-        popular: [],
-        topRated: [],
-        action: [],
-        comedy: [],
-        scifi: [],
-        adventure: [],
-        horror: [],
-        romance: [],
-      };
-      setData(basePayload);
+      if (trending.length > 0) {
+        setData({
+          hero: trending.slice(0, 20),
+          trending: trending.slice(0, 20),
+          popular: [],
+          topRated: [],
+          action: [],
+          comedy: [],
+          scifi: [],
+          adventure: [],
+          horror: [],
+          romance: [],
+        });
+      }
 
       phase2Promise.then(([popular, topRated, action, comedy, scifi, adventure, horror, romance]) => {
+        const fallbackHero = trending.length ? trending : popular.length ? popular : topRated;
         const payload: MoviesData = {
-          hero: trending.slice(0, 20),
+          hero: fallbackHero.slice(0, 20),
           trending: trending.slice(0, 20),
           popular: popular.slice(0, 20),
           topRated: topRated.slice(0, 20),
@@ -88,7 +94,9 @@ export function MoviesClient() {
           romance: romance.slice(0, 20),
         };
         setData(payload);
-        try { localStorage.setItem(MOVIES_CACHE_KEY, JSON.stringify({ ts: Date.now(), payload })); } catch {}
+        if (payload.hero.length > 0) {
+          try { localStorage.setItem(MOVIES_CACHE_KEY, JSON.stringify({ ts: Date.now(), payload })); } catch {}
+        }
       });
     }).catch(() => setError('Failed to load movies'));
   }, []);
@@ -101,8 +109,17 @@ export function MoviesClient() {
     return <VouxaLoader fullScreen={true} />;
   }
 
+  const spotlightMovie = pickAcclaimedSpotlight(
+    [...data.trending, ...data.popular, ...data.topRated],
+    data.hero[0]?.id,
+    spotlightOffset,
+    1200,
+    7.4
+  );
+
   return (
     <div style={{ background: '#080808', minHeight: '100vh', overflowX: 'hidden', position: 'relative' }}>
+      <MobileHomeHeader />
       <HeroSection movies={data.hero} />
 
       <style>{`
@@ -118,86 +135,79 @@ export function MoviesClient() {
           display: none;
         }
         @media (min-width: 1024px) {
-          .desktop-watermark {
-            display: block;
-            position: fixed;
-            top: 75%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 18vw;
-            font-weight: 900;
-            color: transparent;
-            -webkit-text-stroke: 2px rgba(123,16,22,0.04);
-            pointer-events: none;
-            z-index: 0;
-            white-space: nowrap;
-            letter-spacing: -0.02em;
-          }
           .desktop-section-header {
             display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 0 4%;
-            margin-bottom: 24px;
-            margin-top: -32px;
+            flex-direction: column;
+            align-items: flex-start;
+            padding: 0 48px;
+            margin-bottom: 12px;
+            margin-top: -12px;
             position: relative;
             z-index: 10;
           }
-          .desktop-title {
-            font-size: 56px;
-            font-weight: 900;
-            color: #fff;
-            letter-spacing: -0.03em;
+          .desktop-eyebrow {
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.22em;
             text-transform: uppercase;
+            color: #C8A96A;
+            margin-bottom: 6px;
+          }
+          .desktop-title {
+            font-family: var(--font-display), Georgia, serif;
+            font-size: 40px;
+            font-weight: 600;
+            color: #ECE8DD;
+            letter-spacing: -0.025em;
             margin: 0;
           }
           .desktop-title span {
-            color: #7B1016;
+            color: #DF8B93;
+            font-style: italic;
           }
         }
-        @media (max-width: 768px) {
+        @media (max-width: 850px) {
           .movie-content-wrap {
-            padding-bottom: 60px !important;
+            padding-bottom: 48px !important;
           }
           .home-section {
-            margin-top: 32px !important;
+            margin-top: 22px !important;
           }
         }
       `}</style>
 
-      <div className="desktop-watermark">MOVIES</div>
-
       <div className="movie-content-wrap">
-        <div style={{ position: 'relative', height: 0, overflow: 'visible' }}>
-          <div style={{ position: 'absolute', top: '-250px', left: '50%', transform: 'translateX(-50%)', width: '1000px', height: '500px', background: 'radial-gradient(50% 50% at 50% 50%, rgba(123,16,22,0.15) 0%, transparent 100%)', pointerEvents: 'none' }} />
-        </div>
-
         <div className="desktop-section-header">
-          <h1 className="desktop-title">Explore <span>Movies</span></h1>
+          <span className="desktop-eyebrow">Cinema Archive</span>
+          <h1 className="desktop-title">Feature <span>Films</span></h1>
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Trending Now" movies={data.trending} variant="portrait" />
+          <CategoryRow title="Trending Now" eyebrow="Box Office & Buzz" movies={data.trending} variant="portrait" />
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Popular Movies" movies={data.popular} variant="portrait" />
+          <CategoryRow title="Popular Movies" eyebrow="Most Watched" movies={data.popular} variant="portrait" />
+        </div>
+
+        {spotlightMovie && (
+          <EditorialSpotlight movie={spotlightMovie} eyebrow="Critically Acclaimed" />
+        )}
+
+        <div className="home-section">
+          <CategoryRow title="Top Rated" eyebrow="Essential Cinema" movies={data.topRated} variant="portrait" />
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Top Rated" movies={data.topRated} variant="portrait" />
+          <CategoryRow title="Action" eyebrow="High Momentum" movies={data.action} variant="portrait" />
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Action" movies={data.action} variant="portrait" />
+          <CategoryRow title="Comedy" eyebrow="Levity & Wit" movies={data.comedy} variant="portrait" />
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Comedy" movies={data.comedy} variant="portrait" />
-        </div>
-
-        <div className="home-section">
-          <CategoryRow title="Sci-Fi" movies={data.scifi} variant="portrait" />
+          <CategoryRow title="Sci-Fi" eyebrow="Speculative Worlds" movies={data.scifi} variant="portrait" />
         </div>
 
         <div className="home-section">
@@ -205,7 +215,7 @@ export function MoviesClient() {
         </div>
 
         <div className="home-section">
-          <CategoryRow title="Horror" movies={data.horror} variant="portrait" />
+          <CategoryRow title="Horror" eyebrow="After Midnight" movies={data.horror} variant="portrait" />
         </div>
 
         <div className="home-section">

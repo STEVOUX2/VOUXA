@@ -46,15 +46,19 @@ export default function ImportForm() {
         const res = await fetch("/api/import", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tmdbId: id }),
+          body: JSON.stringify({ ids: [id] }),
         });
-        
+
         const data = await res.json();
-        
-        if (res.ok) {
-          newResults.push({ id, success: true, title: data.movie?.title || `Movie ${id}` });
+
+        if (res.ok && data.success > 0) {
+          newResults.push({ id, success: true, title: `TMDB #${id}` });
         } else {
-          newResults.push({ id, success: false, error: data.error || "Failed to import" });
+          newResults.push({
+            id,
+            success: false,
+            error: (Array.isArray(data.errors) && data.errors[0]) || data.error || "Failed to import",
+          });
         }
       } catch (err) {
         newResults.push({ id, success: false, error: "Network error" });

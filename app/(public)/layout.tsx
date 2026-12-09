@@ -50,7 +50,10 @@ export default async function PublicLayout({
   return (
     <ViewerGate><div className="relative flex min-h-screen flex-col bg-background">
       {settings?.announcement_text && (
-        <div className="bg-primary text-white text-center py-2 px-4 text-sm font-semibold tracking-wide">
+        <div
+          className="bg-primary text-white text-center py-2 px-4 text-sm font-semibold tracking-wide"
+          style={{ position: 'sticky', top: 0, zIndex: 1005 }}
+        >
           {settings.announcement_text}
         </div>
       )}

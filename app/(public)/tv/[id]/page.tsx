@@ -5,7 +5,9 @@ import { getTmdbLanguage } from '@/lib/preferences';
 import { fetchTmdbJson } from '@/lib/tmdb/fetch';
 import { TvDetailClient } from './TvDetailClient';
 import { auth } from '@/auth';
+import { getActiveViewerContext } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
+import { fetchItemReviews } from '@/lib/supabase/reviews';
 
 export const dynamic = 'force-dynamic';
 
@@ -96,16 +98,21 @@ export default async function TvDetailPage({ params }: { params: Promise<{ id: s
     "If video isn't playing or buffering, try switching to another server. Try waiting on a server if it's loading, some take a bit of time. Some servers may contain a few ads.";
 
   const user = session?.user ?? null;
+  const viewer = await getActiveViewerContext();
+  const historyOwnerId = viewer?.ownerId || user?.id || null;
 
-  const { data: historyRow } = user && tv?.id
-    ? await supabase
-        .from('user_history')
-        .select('last_position, runtime')
-        .eq('user_id', user.id)
-        .eq('tmdb_id', String(tv.id))
-        .eq('media_type', 'tv')
-        .maybeSingle()
-    : { data: null };
+  const [{ data: historyRow }, reviewsRes] = await Promise.all([
+    historyOwnerId && tv?.id
+      ? supabase
+          .from('user_history')
+          .select('last_position, runtime')
+          .eq('user_id', historyOwnerId)
+          .eq('tmdb_id', String(tv.id))
+          .eq('media_type', 'tv')
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    tv?.id ? fetchItemReviews(supabase, Number(tv.id), 'tv') : Promise.resolve({ reviews: [] as any[], error: null }),
+  ]);
 
   const initialStartSeconds =
     (historyRow?.last_position ?? 0) > 0
@@ -128,6 +135,8 @@ export default async function TvDetailPage({ params }: { params: Promise<{ id: s
         animeMapping={animeMapping}
         warningText={warningText}
         currentUserId={user?.id}
+        viewerId={viewer?.viewerId}
+        initialReviews={reviewsRes.reviews || []}
         preferences={preferences}
         initialStartSeconds={initialStartSeconds}
       />

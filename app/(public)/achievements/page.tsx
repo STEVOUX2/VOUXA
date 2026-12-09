@@ -1,132 +1,185 @@
 import { createClient } from '@/utils/supabase/server';
 import { redirect } from 'next/navigation';
-
+import { Lock, Sparkles, Trophy } from 'lucide-react';
 import { auth } from '@/auth';
+import { getUserAchievements } from '@/app/actions/user';
 
-export const metadata = { title: 'Achievements | VOUXA' };
+export const metadata = { title: 'Achievements' };
 
 export default async function AchievementsPage() {
   const session = await auth();
   if (!session?.user) redirect('/');
   const supabase = await createClient();
 
-  const [{ data: all }, { data: earned }, { data: pointsRow }] = await Promise.all([
-    supabase.from('achievements').select('*'),
-    supabase.from('user_achievements').select('achievement_id, unlocked_at').eq('user_id', session.user.id),
-    supabase.from('user_points').select('total_points').eq('user_id', session.user.id).single()
+  const [achResult, pointsRes] = await Promise.all([
+    getUserAchievements(),
+    supabase.from('user_points').select('total_points').eq('user_id', session.user.id).maybeSingle(),
   ]);
 
-  const achievements = all || [];
-  const earnedIds = new Set((earned || []).map((e: any) => e.achievement_id));
-  const earnedMap = Object.fromEntries((earned || []).map((e: any) => [e.achievement_id, e.unlocked_at]));
-  const totalPoints = pointsRow?.total_points || 0;
+  const achievements = achResult.all || [];
+  const earned = achResult.earned || [];
+  const earnedIds = new Set(earned.map((e: any) => e.achievement_id));
+  const earnedMap = Object.fromEntries(earned.map((e: any) => [e.achievement_id, e.unlocked_at]));
+  const totalPoints = pointsRes.data?.total_points || 0;
   const earnedCount = earnedIds.size;
   const totalCount = achievements.length;
   const progressPercent = totalCount > 0 ? (earnedCount / totalCount) * 100 : 0;
 
   return (
-    <div style={{ backgroundColor: '#080808', color: '#F2F2F0', minHeight: '100vh', fontFamily: 'Inter, sans-serif' }}>
-      <div style={{ padding: '120px 64px 80px', maxWidth: '1200px', margin: '0 auto', boxSizing: 'border-box' }}>
-        
-        {/* Header Section */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '40px', flexWrap: 'wrap', gap: '24px' }}>
+    <div className="ach-page">
+      <style>{`
+        .ach-page {
+          background: #080808;
+          color: #ECE8DD;
+          min-height: 100dvh;
+          font-family: Inter, system-ui, sans-serif;
+          padding: 112px 48px 80px;
+          box-sizing: border-box;
+        }
+        .ach-wrap {
+          max-width: 1160px;
+          margin: 0 auto;
+        }
+        .ach-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-end;
+          margin-bottom: 32px;
+          padding-bottom: 20px;
+          border-bottom: 1px solid rgba(236, 232, 221, 0.08);
+          flex-wrap: wrap;
+          gap: 20px;
+        }
+        .ach-eyebrow {
+          display: block;
+          font-size: 10px;
+          font-weight: 600;
+          letter-spacing: 0.2em;
+          text-transform: uppercase;
+          color: #C8A96A;
+          margin-bottom: 8px;
+        }
+        .ach-title {
+          font-family: var(--font-display), Georgia, serif;
+          margin: 0 0 8px 0;
+          font-size: clamp(1.9rem, 4.2vw, 3rem);
+          font-weight: 600;
+          letter-spacing: -0.025em;
+          line-height: 1.05;
+          color: #ECE8DD;
+        }
+        .ach-subtitle {
+          margin: 0;
+          color: #9E9890;
+          font-size: 14.5px;
+        }
+        .ach-points-card {
+          background: linear-gradient(135deg, rgba(200, 169, 106, 0.12), rgba(143, 22, 34, 0.08));
+          border: 1px solid rgba(200, 169, 106, 0.28);
+          border-radius: 10px;
+          padding: 14px 26px;
+          text-align: center;
+        }
+        .ach-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+          gap: 16px;
+        }
+        @media (max-width: 850px) {
+          .ach-page {
+            padding: max(24px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom));
+          }
+          .ach-points-card {
+            width: 100%;
+          }
+          .ach-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
+      <div className="ach-wrap">
+        <div className="ach-header">
           <div>
-            <h1 style={{ margin: '0 0 8px 0', fontSize: '3rem', fontWeight: '700', letterSpacing: '-0.5px' }}>
-              Achievements
-            </h1>
-            <p style={{ margin: '0', color: '#7E7E7E', fontSize: '1.1rem' }}>
-              You have unlocked {earnedCount} of {totalCount} trophies
+            <span className="ach-eyebrow">Screening Honors</span>
+            <h1 className="ach-title">Achievements</h1>
+            <p className="ach-subtitle">
+              {earnedCount} of {totalCount} archival distinctions unlocked
             </p>
           </div>
-          
-          <div style={{ 
-            background: 'linear-gradient(135deg, rgba(255,215,0,0.1), rgba(255,215,0,0.02))',
-            border: '1px solid rgba(255, 215, 0, 0.3)',
-            borderRadius: '16px',
-            padding: '16px 32px',
-            textAlign: 'center',
-            boxShadow: '0 8px 32px rgba(255, 215, 0, 0.05)'
-          }}>
-            <div style={{ fontSize: '0.85rem', color: '#FFD700', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px', fontWeight: '600' }}>VOUXA Points</div>
-            <div style={{ fontSize: '2.5rem', fontWeight: '800', color: '#FFD700', lineHeight: '1' }}>
+
+          <div className="ach-points-card">
+            <div style={{ fontSize: '0.72rem', color: '#C8A96A', textTransform: 'uppercase', letterSpacing: '0.16em', marginBottom: '4px', fontWeight: 600 }}>
+              VOUXA Score
+            </div>
+            <div style={{ fontFamily: 'var(--font-display), Georgia, serif', fontSize: '2.1rem', fontWeight: 700, color: '#ECE8DD', lineHeight: 1 }}>
               {totalPoints.toLocaleString()}
             </div>
           </div>
         </div>
 
-        {/* Progress Bar */}
-        <div style={{ marginBottom: '64px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.9rem', color: '#7E7E7E', fontWeight: '500' }}>
-            <span>Completion Progress</span>
-            <span>{Math.round(progressPercent)}%</span>
+        <div style={{ marginBottom: '40px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '0.82rem', color: '#9E9890', fontWeight: 500, letterSpacing: '0.04em' }}>
+            <span>Collection Progress</span>
+            <span style={{ color: '#ECE8DD', fontWeight: 600 }}>{Math.round(progressPercent)}%</span>
           </div>
-          <div style={{ height: '8px', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden' }}>
-            <div style={{ 
-              width: `${progressPercent}%`, 
-              height: '100%', 
-              background: 'linear-gradient(90deg, #7B1016, #FFD700)',
-              borderRadius: '4px',
-              transition: 'width 1s ease-in-out'
+          <div style={{ height: '4px', backgroundColor: 'rgba(236, 232, 221, 0.1)', borderRadius: '999px', overflow: 'hidden' }}>
+            <div style={{
+              width: `${progressPercent}%`,
+              height: '100%',
+              background: 'linear-gradient(90deg, #8F1622, #C8A96A)',
+              borderRadius: '999px',
+              transition: 'width 0.8s ease-in-out',
             }} />
           </div>
         </div>
 
-        {/* Achievements Grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '16px' }}>
-          {achievements.map((ach) => {
+        <div className="ach-grid">
+          {achievements.map((ach: any) => {
             const isEarned = earnedIds.has(ach.id);
             const unlockedAt = isEarned ? new Date(earnedMap[ach.id]).toLocaleDateString() : null;
+            const pts = Number(ach.points ?? ach.points_reward ?? 0);
 
             return (
               <div key={ach.id} style={{
-                backgroundColor: isEarned ? 'rgba(255,215,0,0.03)' : 'rgba(255,255,255,0.02)',
-                border: isEarned ? '1px solid rgba(255,215,0,0.2)' : '1px solid rgba(255,255,255,0.05)',
-                borderRadius: '16px',
-                padding: '24px',
+                backgroundColor: isEarned ? '#0F0E10' : 'rgba(255,255,255,0.015)',
+                border: isEarned ? '1px solid rgba(200, 169, 106, 0.28)' : '1px solid rgba(236, 232, 221, 0.06)',
+                borderRadius: '10px',
+                padding: '22px',
                 display: 'flex',
                 flexDirection: 'column',
-                boxShadow: isEarned ? '0 4px 20px rgba(255,215,0,0.05)' : 'none',
-                filter: isEarned ? 'none' : 'grayscale(100%) opacity(0.6)',
-                transition: 'all 0.3s ease',
+                opacity: isEarned ? 1 : 0.56,
                 position: 'relative',
-                overflow: 'hidden'
+                overflow: 'hidden',
               }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' }}>
-                  <div style={{ 
-                    fontSize: '2.5rem', 
-                    width: '60px', 
-                    height: '60px', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    justifyContent: 'center', 
-                    backgroundColor: isEarned ? 'rgba(255,215,0,0.1)' : 'rgba(255,255,255,0.05)',
-                    borderRadius: '12px'
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px' }}>
+                  <div style={{
+                    width: '46px',
+                    height: '46px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: isEarned ? 'rgba(200, 169, 106, 0.12)' : 'rgba(255,255,255,0.04)',
+                    border: isEarned ? '1px solid rgba(200, 169, 106, 0.24)' : '1px solid rgba(255,255,255,0.06)',
+                    borderRadius: '8px',
+                    color: isEarned ? '#C8A96A' : '#8E8882',
                   }}>
-                    {isEarned ? (ach.icon_emoji || '🏆') : '🔒'}
+                    {isEarned ? <Trophy size={21} /> : <Lock size={19} />}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: isEarned ? 'rgba(255,215,0,0.15)' : 'rgba(255,255,255,0.05)', padding: '4px 10px', borderRadius: '20px' }}>
-                    <span style={{ fontSize: '0.8rem' }}>✨</span>
-                    <span style={{ fontSize: '0.85rem', fontWeight: '700', color: isEarned ? '#FFD700' : '#7E7E7E' }}>+{ach.points}</span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', backgroundColor: isEarned ? 'rgba(200, 169, 106, 0.12)' : 'rgba(255,255,255,0.04)', padding: '4px 10px', borderRadius: '999px' }}>
+                    <Sparkles size={11} color={isEarned ? '#C8A96A' : '#8E8882'} />
+                    <span style={{ fontSize: '0.8rem', fontWeight: 650, color: isEarned ? '#C8A96A' : '#8E8882' }}>+{pts}</span>
                   </div>
                 </div>
-                
-                <h3 style={{ margin: '0 0 8px 0', fontSize: '1.2rem', fontWeight: '600', color: isEarned ? '#F2F2F0' : '#A0A0A0' }}>
+
+                <h3 style={{ fontFamily: 'var(--font-display), Georgia, serif', margin: '0 0 8px 0', fontSize: '1.15rem', fontWeight: 600, color: isEarned ? '#ECE8DD' : '#9E9890' }}>
                   {ach.name}
                 </h3>
-                <p style={{ margin: '0 0 24px 0', fontSize: '0.9rem', color: '#7E7E7E', lineHeight: '1.5', flexGrow: 1 }}>
+                <p style={{ margin: '0 0 18px 0', fontSize: '0.86rem', color: '#8E8882', lineHeight: 1.55, flexGrow: 1 }}>
                   {ach.description}
                 </p>
-                
-                <div style={{ fontSize: '0.8rem', color: '#7E7E7E', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '16px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  {isEarned ? (
-                    <>
-                      <span style={{ color: '#FFD700' }}>✓</span> Unlocked {unlockedAt}
-                    </>
-                  ) : (
-                    <>
-                      <span>●</span> Locked
-                    </>
-                  )}
+
+                <div style={{ fontSize: '0.76rem', color: '#7E7972', borderTop: '1px solid rgba(236, 232, 221, 0.07)', paddingTop: '12px' }}>
+                  {isEarned ? `Unlocked ${unlockedAt}` : 'Locked'}
                 </div>
               </div>
             );
