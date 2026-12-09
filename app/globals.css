@@ -187,10 +187,11 @@ body::after {
    GLOBAL RESPONSIVE — Mobile Base
    ============================================= */
 
-/* Touch-friendly button minimum size (zero specificity so compact switches/icons keep explicit sizes) */
+/* Let each component's explicit dimensions govern mobile button/icon sizing so 1:1 circles never stretch into ovals */
 @media (max-width: 767px) {
-  :where(button, [role="button"]):not([role="switch"]):not(.icon-btn):not([data-compact="true"]) {
-    min-height: 44px;
+  .icon-btn,
+  [data-compact="true"] {
+    min-height: 0;
   }
 }
 
@@ -201,6 +202,12 @@ body::after {
 /* Hide mobile-only on desktop */
 @media (min-width: 768px) {
   .mobile-only { display: none !important; }
+}
+
+/* Zero-delay instant tap feedback on mobile */
+a, button, [role="button"], input, select, summary {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Prevent horizontal overflow on all pages without breaking position:sticky */
@@ -216,6 +223,9 @@ main, .main-content {
 @media (max-width: 850px) {
   .home-section {
     margin-top: 22px !important;
+  }
+  .home-media-card {
+    contain: layout style;
   }
   .home-media-card:not([data-grid="true"]):not(.landscape-card):not(.top10-card) {
     width: clamp(104px, 28.5vw, 122px) !important;

@@ -1,17 +1,17 @@
+import { filterReleasedMedia, getLocalTodayIso, isItemReleasedOrSpecial } from '@/lib/utils/releaseFilter';
+
 const CACHE_KEYS = [
+  'vouxa_home_cache_v3',
   'vouxa_home_cache_v2',
-  'vouxa_home_cache',
+  'vouxa_movies_cache_v3',
   'vouxa_movies_cache_v2',
-  'vouxa_movies_cache_v1',
   'vouxa_tv_cache_v3',
-  'vouxa_tv_cache_v2',
-  'vouxa_tv_cache_v1',
   'vouxa_anime_cache_v2',
-  'vouxa_anime_cache_v1',
 ];
 
 export function getCachedTrendingCatalog(limit: number = 12): any[] {
   if (typeof window === 'undefined') return [];
+  const today = getLocalTodayIso();
   const seen = new Set<string>();
   const items: any[] = [];
 
@@ -24,6 +24,7 @@ export function getCachedTrendingCatalog(limit: number = 12): any[] {
       const list = Array.isArray(data?.trending) ? data.trending : Array.isArray(data?.hero) ? data.hero : [];
       for (const item of list) {
         if (!item?.id || !item?.poster_path) continue;
+        if (!isItemReleasedOrSpecial(item, today)) continue;
         const mediaType = item.media_type === 'tv' ? 'tv' : 'movie';
         const uid = `${mediaType}-${item.id}`;
         if (seen.has(uid)) continue;
@@ -61,6 +62,7 @@ export function searchCachedCatalog(query: string): any[] {
         for (const item of bucket) {
           if (!item?.id) continue;
           const mediaType = item.media_type === 'tv' ? 'tv' : 'movie';
+          if (!isItemReleasedOrSpecial({ ...item, media_type: mediaType })) continue;
           const title = String(item.title || item.name || '').toLowerCase();
           if (!title) continue;
           if (!tokens.every((t) => title.includes(t))) continue;
@@ -81,12 +83,14 @@ export function searchCachedCatalog(query: string): any[] {
 function mergeAndRankMedia(lists: any[][], localMatches: any[] = []): any[] {
   const seen = new Set<string>();
   const merged: any[] = [];
+  const today = getLocalTodayIso();
 
   for (const list of [...lists, localMatches]) {
     for (const item of list) {
       if (!item?.id) continue;
       const mediaType = item.media_type === 'tv' ? 'tv' : item.media_type === 'movie' ? 'movie' : null;
       if (!mediaType) continue;
+      if (!isItemReleasedOrSpecial({ ...item, media_type: mediaType }, today)) continue;
       const uid = `${mediaType}-${item.id}`;
       if (seen.has(uid)) continue;
       seen.add(uid);
@@ -197,11 +201,13 @@ export async function fastClientDiscover(
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
     .then((d) => (Array.isArray(d?.results) ? d.results : []));
 
+  const today = getLocalTodayIso();
   let directUrl = `https://api.tmdb.org/3/discover/movie?api_key=${key}&language=en-US&sort_by=popularity.desc&page=1`;
   if (filters.genre) directUrl += `&with_genres=${encodeURIComponent(String(filters.genre))}`;
   if (filters.language) directUrl += `&with_original_language=${encodeURIComponent(filters.language)}`;
   if (filters.yearFrom) directUrl += `&primary_release_date.gte=${encodeURIComponent(filters.yearFrom)}-01-01`;
-  if (filters.yearTo) directUrl += `&primary_release_date.lte=${encodeURIComponent(filters.yearTo)}-12-31`;
+  const maxDate = filters.yearTo ? `${encodeURIComponent(filters.yearTo)}-12-31` : today;
+  directUrl += `&primary_release_date.lte=${maxDate < today ? maxDate : today}`;
   if (filters.minRating) directUrl += `&vote_average.gte=${encodeURIComponent(filters.minRating)}`;
 
   const browserPromise = key
@@ -211,5 +217,5 @@ export async function fastClientDiscover(
     : Promise.reject(new Error('No key'));
 
   const results = await Promise.any([browserPromise, serverPromise]);
-  return results.map((m: any) => ({ ...m, media_type: 'movie' }));
+  return filterReleasedMedia(results.map((m: any) => ({ ...m, media_type: 'movie' })), today);
 }

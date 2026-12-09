@@ -125,7 +125,14 @@ export function Header({ isAdmin = false }: { isAdmin?: boolean }) {
       </motion.div>}
       </AnimatePresence>
       <nav className={styles.bottomNav} aria-label="Mobile navigation" data-selected={selectedNav}>
-        <motion.span aria-hidden="true" className={styles.navHighlight} initial={false} animate={{ x: `${Math.max(selectedNav, 0) * 100}%`, opacity: selectedNav < 0 ? 0 : 1 }} transition={{ duration: reduceMotion ? 0 : .34, ease: [.22, 1, .36, 1] }} />
+        <span
+          aria-hidden="true"
+          className={styles.navHighlight}
+          style={{
+            transform: `translate3d(${Math.max(selectedNav, 0) * 100}%, 0, 0)`,
+            opacity: selectedNav < 0 ? 0 : 1,
+          }}
+        />
         <Link href="/" onClick={close} aria-current={pathname === '/' ? 'page' : undefined}><Home size={20} /><span>Home</span></Link>
         <button onClick={() => { close(); setSearchOpen(true); }} aria-expanded={searchOpen} aria-label="Search titles"><Search size={20} /><span>Search</span></button>
         <Link href="/favorites" onClick={close} aria-current={pathname === '/favorites' ? 'page' : undefined}><Heart size={20} /><span>Favorites</span></Link>

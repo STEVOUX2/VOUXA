@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getActiveViewerContext } from '@/lib/auth/session';
 import { fetchTmdbJson } from '@/lib/tmdb/fetch';
 import { isWatchPartyServer } from '@/lib/utils/cinesrc';
+import { filterReleasedMedia } from '@/lib/utils/releaseFilter';
 import {
   WatchPartyLobby,
   type ActiveHostedRoom,
@@ -51,7 +52,7 @@ export default async function WatchPartyPage() {
     ).catch(() => null),
   ]);
 
-  let suggestedTitles: SuggestedScreeningTitle[] = (trendingRes?.results || [])
+  let suggestedTitles: SuggestedScreeningTitle[] = filterReleasedMedia(trendingRes?.results || [])
     .filter((item) => (item.media_type === 'movie' || item.media_type === 'tv') && item.poster_path)
     .slice(0, 8)
     .map((item) => {

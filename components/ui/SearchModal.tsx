@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Search, X, ArrowUpRight, SlidersHorizontal } from 'lucide-react';
 import { VouxaLoader } from './VouxaLoader';
 import { fastClientSearch, fastClientDiscover, getCachedTrendingCatalog, searchCachedCatalog } from '@/lib/tmdb/clientSearch';
+import { isPreReleaseSpecial } from '@/lib/utils/releaseFilter';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -112,21 +113,15 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
   const displayList = query.trim() ? results : trendingPicks;
 
   return (
-    <AnimatePresence>
+    <>
       {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+        <div
           onClick={onClose}
           style={{
             position: 'fixed',
             inset: 0,
             zIndex: 2000,
-            background: 'rgba(6, 6, 8, 0.92)',
-            backdropFilter: 'blur(18px)',
-            WebkitBackdropFilter: 'blur(18px)',
+            background: 'rgba(8, 8, 10, 0.96)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -365,7 +360,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', color: '#8E8882' }}>
                             <span>{item.media_type === 'tv' ? 'Series' : 'Film'}</span>
                             {yr && <><span>·</span><span>{yr}</span></>}
-                            {Number(item.vote_average) > 0 && <><span>·</span><span style={{ color: '#C8A96A' }}>★ {Number(item.vote_average).toFixed(1)}</span></>}
+                            {Number(item.vote_average) > 0 && !isPreReleaseSpecial(item) && <><span>·</span><span style={{ color: '#C8A96A' }}>★ {Number(item.vote_average).toFixed(1)}</span></>}
                           </div>
                         </div>
                         <ArrowUpRight size={15} color="#6E6A66" style={{ flexShrink: 0 }} />
@@ -380,8 +375,8 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
               </div>
             ) : null}
           </div>
-        </motion.div>
+        </div>
       )}
-    </AnimatePresence>
+    </>
   );
 }

@@ -18,7 +18,7 @@ import {
 } from '@/lib/watch-party';
 import { usePlayerShield } from '@/lib/hooks/usePlayerShield';
 import { PlayerShieldNotice } from '@/components/ui/PlayerShieldNotice';
-import { getVideoFitTransform, type VideoFitMode } from '@/components/ui/PlayerToolbar';
+import { getVideoFitTransform, useFullscreenHudVisibility, type VideoFitMode } from '@/components/ui/PlayerToolbar';
 import {
   ArrowLeft,
   Check,
@@ -162,6 +162,7 @@ export function WatchPartyRoom({
   const [desktopChatOpen, setDesktopChatOpen] = useState(true);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const { hudVisible: stageHudVisible, revealHud: revealStageHud } = useFullscreenHudVisibility(isFullscreen);
   const [videoFitMode, setVideoFitMode] = useState<VideoFitMode>(() => {
     if (typeof window === 'undefined') return 'fit';
     const saved = localStorage.getItem('vouxa_player_fit_mode');
@@ -1428,7 +1429,11 @@ export function WatchPartyRoom({
       {/* Main Theater + Panel */}
       <div className="wp-main">
         {/* Video Theater Stage */}
-        <div ref={stageRef} className="wp-stage">
+        <div
+          ref={stageRef}
+          className="wp-stage"
+          onPointerDownCapture={isFullscreen ? revealStageHud : undefined}
+        >
           {/* Live Progress Line */}
           {partyStatus === 'playing' && localDuration > 0 && (
             <div
@@ -1728,12 +1733,53 @@ export function WatchPartyRoom({
             </div>
           )}
 
+          {/* Tap Reveal Strip when Fullscreen HUD fades out */}
+          {isFullscreen && !stageHudVisible && (
+            <button
+              type="button"
+              data-compact="true"
+              aria-label="Show stage controls"
+              onPointerDown={revealStageHud}
+              onClick={revealStageHud}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                height: '76px',
+                zIndex: 49,
+                background: 'transparent',
+                border: 0,
+                padding: 0,
+                cursor: 'default',
+              }}
+            />
+          )}
+
           {/* Stage Fullscreen + Screen Fit Buttons */}
-          <div style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 50, display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div
+            onPointerDown={isFullscreen ? revealStageHud : undefined}
+            style={{
+              position: 'absolute',
+              top: '12px',
+              right: '12px',
+              zIndex: 50,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              opacity: isFullscreen && !stageHudVisible ? 0 : 1,
+              transform: isFullscreen && !stageHudVisible ? 'translateY(-8px)' : 'translateY(0)',
+              pointerEvents: isFullscreen && !stageHudVisible ? 'none' : 'auto',
+              transition: 'opacity 0.32s ease, transform 0.32s ease',
+            }}
+          >
             {partyStatus === 'playing' && (
               <button
                 type="button"
-                onClick={cycleVideoFit}
+                onClick={() => {
+                  if (isFullscreen) revealStageHud();
+                  cycleVideoFit();
+                }}
                 title={`Screen framing: ${videoFitMode}. Click to switch Fit / Fill / Zoom.`}
                 aria-label={`Screen framing: ${videoFitMode}`}
                 style={{
@@ -1759,7 +1805,10 @@ export function WatchPartyRoom({
             )}
             <button
               type="button"
-              onClick={toggleFullscreen}
+              onClick={() => {
+                if (isFullscreen) revealStageHud();
+                toggleFullscreen();
+              }}
               title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
               style={{

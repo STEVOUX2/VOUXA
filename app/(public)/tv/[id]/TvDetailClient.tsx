@@ -6,7 +6,7 @@ import actionStyles from '@/components/ui/MediaActions.module.css';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MovieCard } from '@/components/ui/MovieCard';
 import Image from 'next/image';
-import { PlayerToolbar, ExitPlayerFullscreen, getVideoFitTransform, type VideoFitMode } from '@/components/ui/PlayerToolbar';
+import { PlayerToolbar, ExitPlayerFullscreen, getVideoFitTransform, useFullscreenHudVisibility, type VideoFitMode } from '@/components/ui/PlayerToolbar';
 import { PlayerShieldNotice } from '@/components/ui/PlayerShieldNotice';
 import { VouxaLoader } from '@/components/ui/VouxaLoader';
 import { usePlayerShield } from '@/lib/hooks/usePlayerShield';
@@ -85,6 +85,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
   const [embedEpisode, setEmbedEpisode] = useState<{s: number, e: number} | null>(null);
   const [selectedServerIndex, setSelectedServerIndex] = useState(0);
   const [isVirtualFullscreen, setIsVirtualFullscreen] = useState(false);
+  const { hudVisible: fullscreenHudVisible, revealHud: revealFullscreenHud } = useFullscreenHudVisibility(isVirtualFullscreen);
   const [animeVoice, setAnimeVoice] = useState<'sub' | 'dub'>('sub');
   const [cinesrcAutoSkip, setCinesrcAutoSkip] = useState(true);
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>({});
@@ -676,6 +677,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
       {watchEpisode && (
         <div
           ref={playerOverlayRef}
+          onPointerDownCapture={isVirtualFullscreen ? revealFullscreenHud : undefined}
           style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', zIndex: 9999, background: '#000', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
         >
           {!isVirtualFullscreen && <PlayerToolbar
@@ -706,6 +708,8 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
                 onExit={exitFullscreen}
                 videoFitMode={videoFitMode}
                 onCycleVideoFit={cycleVideoFit}
+                hudVisible={fullscreenHudVisible}
+                onRevealHud={revealFullscreenHud}
               />
             )}
 

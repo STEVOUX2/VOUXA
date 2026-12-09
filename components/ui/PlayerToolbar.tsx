@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -361,32 +361,109 @@ export function PlayerToolbar({
   </header>;
 }
 
+export function useFullscreenHudVisibility(isFullscreen: boolean) {
+  const [hudVisible, setHudVisible] = useState(true);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const scheduleHide = useCallback(
+    (delayMs: number) => {
+      clearTimer();
+      timerRef.current = setTimeout(() => {
+        setHudVisible(false);
+      }, delayMs);
+    },
+    [clearTimer]
+  );
+
+  // When entering fullscreen: stay visible for 4s, then fade out
+  useEffect(() => {
+    if (!isFullscreen) {
+      clearTimer();
+      setHudVisible(true);
+      return;
+    }
+    setHudVisible(true);
+    scheduleHide(4000);
+    return clearTimer;
+  }, [isFullscreen, clearTimer, scheduleHide]);
+
+  // Tap/interaction reveals overlay and fades out again after 3s of no interaction
+  const revealHud = useCallback(() => {
+    if (!isFullscreen) return;
+    setHudVisible(true);
+    scheduleHide(3000);
+  }, [isFullscreen, scheduleHide]);
+
+  return { hudVisible, revealHud };
+}
+
 export function ExitPlayerFullscreen({
   onExit,
   videoFitMode = 'fit',
   onCycleVideoFit,
+  hudVisible,
+  onRevealHud,
 }: {
   onExit: () => void;
   videoFitMode?: VideoFitMode;
   onCycleVideoFit?: () => void;
+  hudVisible?: boolean;
+  onRevealHud?: () => void;
 }) {
+  const internal = useFullscreenHudVisibility(hudVisible === undefined);
+  const isVisible = hudVisible !== undefined ? hudVisible : internal.hudVisible;
+  const handleReveal = onRevealHud || internal.revealHud;
+
   return (
-    <div className={styles.exitGroup}>
-      <button className={styles.exitBtn} onClick={onExit} aria-label="Exit fullscreen" title="Exit fullscreen">
-        <Minimize size={16} />
-        <span>Exit fullscreen</span>
-      </button>
-      {onCycleVideoFit && (
+    <>
+      {!isVisible && (
         <button
-          className={`${styles.exitBtn} ${videoFitMode !== 'fit' ? styles.exitBtnActive : ''}`}
-          onClick={onCycleVideoFit}
-          aria-label={`Screen framing: ${FIT_MODE_LABELS[videoFitMode]}`}
-          title="Switch screen framing (Fit / Fill / Zoom)"
-        >
-          <Expand size={15} />
-          <span>{FIT_MODE_LABELS[videoFitMode]}</span>
-        </button>
+          type="button"
+          data-compact="true"
+          className={styles.revealSensor}
+          onPointerDown={handleReveal}
+          onClick={handleReveal}
+          aria-label="Show player controls"
+        />
       )}
-    </div>
+      <div
+        className={`${styles.exitGroup} ${!isVisible ? styles.exitGroupHidden : ''}`}
+        onPointerDown={handleReveal}
+      >
+        <button
+          className={styles.exitBtn}
+          onClick={() => {
+            handleReveal();
+            onExit();
+          }}
+          aria-label="Exit fullscreen"
+          title="Exit fullscreen"
+        >
+          <Minimize size={16} />
+          <span>Exit fullscreen</span>
+        </button>
+        {onCycleVideoFit && (
+          <button
+            className={`${styles.exitBtn} ${videoFitMode !== 'fit' ? styles.exitBtnActive : ''}`}
+            onClick={() => {
+              handleReveal();
+              onCycleVideoFit();
+            }}
+            aria-label={`Screen framing: ${FIT_MODE_LABELS[videoFitMode]}`}
+            title="Switch screen framing (Fit / Fill / Zoom)"
+          >
+            <Expand size={15} />
+            <span>{FIT_MODE_LABELS[videoFitMode]}</span>
+          </button>
+        )}
+      </div>
+    </>
   );
 }

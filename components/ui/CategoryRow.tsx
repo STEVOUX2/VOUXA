@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import { MovieCard, Movie } from './MovieCard';
 
 interface CategoryRowProps {
@@ -19,24 +19,24 @@ export function CategoryRow({ title, eyebrow, movies, variant = 'portrait', show
   const [activeTab, setActiveTab] = useState<'all' | 'movies' | 'series'>('all');
   const [hovered, setHovered] = useState(false);
 
-  const filteredMovies = movies.filter(m => {
+  const filteredMovies = useMemo(() => movies.filter(m => {
     if (activeTab === 'all') return true;
     if (activeTab === 'movies') return m.media_type !== 'tv';
     return m.media_type === 'tv';
-  });
+  }), [movies, activeTab]);
 
-  const handleScroll = () => {
+  const handleScroll = useCallback(() => {
     if (!rowRef.current) return;
     const { scrollLeft, scrollWidth, clientWidth } = rowRef.current;
     setShowLeft(scrollLeft > 0);
     setShowRight(scrollLeft < scrollWidth - clientWidth - 10);
-  };
+  }, []);
 
   useEffect(() => {
     handleScroll();
-    window.addEventListener('resize', handleScroll);
+    window.addEventListener('resize', handleScroll, { passive: true });
     return () => window.removeEventListener('resize', handleScroll);
-  }, [filteredMovies]);
+  }, [filteredMovies.length, activeTab, handleScroll]);
 
   const scroll = (dir: 'left' | 'right') => {
     if (!rowRef.current) return;

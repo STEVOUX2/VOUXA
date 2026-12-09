@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { fetchTmdbJson } from '@/lib/tmdb/fetch';
+import { filterReleasedMedia } from '@/lib/utils/releaseFilter';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -45,8 +46,9 @@ export async function GET(request: Request) {
       combined.push({ ...item, media_type: 'movie' });
     }
 
-    // Prioritize items with posters and strong popularity/relevance.
-    const sorted = combined.sort((a, b) => {
+    // Filter out unreleased movies (except Avengers: Doomsday & Dune: Part Three) and rank cleanly.
+    const releasedOnly = filterReleasedMedia(combined);
+    const sorted = releasedOnly.sort((a, b) => {
       const aHasPoster = a.poster_path ? 0 : 1;
       const bHasPoster = b.poster_path ? 0 : 1;
       if (aHasPoster !== bHasPoster) return aHasPoster - bHasPoster;

@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { ArrowRight, Play } from 'lucide-react';
+import { isPreReleaseSpecial } from '@/lib/utils/releaseFilter';
 
 interface EditorialSpotlightProps {
   movie: any;
@@ -16,7 +17,7 @@ export function EditorialSpotlight({ movie, eyebrow = 'Editorial Spotlight' }: E
   const title = movie.title || movie.name || 'Featured Screening';
   const rawDate = movie.release_date || movie.first_air_date;
   const year = rawDate ? new Date(rawDate).getFullYear() : '';
-  const hasRating = Number(movie.vote_average) > 0;
+  const hasRating = Number(movie.vote_average) > 0 && !isPreReleaseSpecial(movie);
   const detailHref = isTv ? `/tv/${movie.id}` : `/movie/${movie.id}`;
   const playHref = `${detailHref}?play=true`;
   const artPath = movie.backdrop_path || movie.poster_path;

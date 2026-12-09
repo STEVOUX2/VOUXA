@@ -1,11 +1,20 @@
 'use client';
 
-import { motion, AnimatePresence } from 'framer-motion';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useState, useEffect, memo } from 'react';
 import { checkWatchlist, addToWatchlist, removeFromWatchlist } from '@/app/actions/user';
 import { AuthModal } from '@/components/ui/AuthModal';
+import { isPreReleaseSpecial } from '@/lib/utils/releaseFilter';
+
+let cachedIsTouch: boolean | null = null;
+function getIsTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (cachedIsTouch === null) {
+    cachedIsTouch = window.matchMedia('(hover: none)').matches;
+  }
+  return cachedIsTouch;
+}
 
 export interface Movie {
   id: string;
@@ -37,14 +46,10 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
   const [watchlistStatus, setWatchlistStatus] = useState<'loading' | 'in' | 'out' | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [isTouch, setIsTouch] = useState(false);
+  const isTouch = getIsTouchDevice();
 
   const cardId = String(movie.tmdb_id || movie.id);
   const cardMediaType = (movie.media_type || 'movie') as 'movie' | 'tv';
-
-  useEffect(() => {
-    setIsTouch(window.matchMedia('(hover: none)').matches);
-  }, []);
 
   useEffect(() => {
     const onWatchlistChanged = (ev: Event) => {
@@ -138,7 +143,7 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
         ? '300px'
         : '175px';
   const cardHeight = gridMode || top10Number ? 'auto' : isLandscape ? '169px' : '262px';
-  const hasRating = Number(movie.vote_average) > 0;
+  const hasRating = Number(movie.vote_average) > 0 && !isPreReleaseSpecial(movie);
   const formattedRuntime = (movie as any).runtime_watched !== undefined
     ? (() => {
         const secs = Math.floor((movie as any).runtime_watched);
@@ -149,12 +154,9 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
     : null;
 
   return (
-    <motion.div
+    <div
       className={`home-media-card ${isLandscape ? 'landscape-card' : ''} ${top10Number !== undefined ? 'top10-card' : ''}`}
       data-grid={gridMode ? 'true' : undefined}
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, delay: Math.min(index * 0.015, 0.15), ease: [0.22, 1, 0.36, 1] }}
       style={{
         flexShrink: 0,
         cursor: 'pointer',
@@ -162,8 +164,8 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
         position: 'relative',
         paddingLeft: top10Number !== undefined ? '14px' : undefined,
       }}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onMouseEnter={!isTouch ? () => setIsHovered(true) : undefined}
+      onMouseLeave={!isTouch ? () => setIsHovered(false) : undefined}
     >
       <Link href={movie.media_type === 'tv' ? `/tv/${movie.id}` : `/movie/${movie.id}`} style={{ textDecoration: 'none', display: 'block' }}>
         {/* Archival Sharp Print Frame */}
@@ -306,15 +308,10 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
       </Link>
       
       {/* Watchlist Action Pill Overlay - OUTSIDE of Link for valid HTML */}
-      <AnimatePresence>
-        {(isHovered && !isTouch) && (
-          <motion.button
-            data-compact="true"
-            initial={{ opacity: 0, scale: 0.85 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.85 }}
-            transition={{ duration: 0.18 }}
-            onClick={handleWatchlistClick}
+      {(isHovered && !isTouch) && (
+        <button
+          data-compact="true"
+          onClick={handleWatchlistClick}
             aria-label={watchlistStatus === 'in' ? 'Remove from Watchlist' : 'Add to Watchlist'}
             style={{
               position: 'absolute',
@@ -364,12 +361,11 @@ export const MovieCard = memo(function MovieCard({ movie, index = 0, variant = '
                 <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
               </svg>
             )}
-          </motion.button>
-        )}
-      </AnimatePresence>
+          </button>
+      )}
 
       {/* Auth Modal for when clicked while logged out */}
       {authOpen && <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />}
-    </motion.div>
+    </div>
   );
 });

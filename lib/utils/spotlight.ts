@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { isItemReleasedOrSpecial } from './releaseFilter';
 
 /**
  * Returns an integer hour index (`Math.floor(Date.now() / 3_600_000)`) that updates
@@ -35,7 +36,7 @@ export function pickAcclaimedSpotlight(
   const unique = Array.from(
     new Map(
       candidates
-        .filter((item) => item && item.id && !item.adult && item.backdrop_path && item.overview?.trim())
+        .filter((item) => item && item.id && !item.adult && item.backdrop_path && item.overview?.trim() && isItemReleasedOrSpecial(item))
         .map((item) => [String(item.id), item])
     ).values()
   );

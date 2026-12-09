@@ -6,6 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import actionStyles from './MediaActions.module.css';
 import { Movie } from './MovieCard';
+import { getSpecialTributeType, isPreReleaseSpecial, isReleaseDateInFuture } from '@/lib/utils/releaseFilter';
 
 interface HeroSectionProps {
   movies: Movie[];
@@ -93,6 +94,7 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
       : '';
   const title = movie.title || (movie as any).name || '';
   const type = (movie as any).media_type === 'tv' ? 'Series' : 'Film';
+  const isUpcomingTribute = getSpecialTributeType(movie) !== null && isReleaseDateInFuture(movie.release_date);
 
   const bgVariants = {
     enter: { opacity: 0 },
@@ -352,7 +354,7 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
 
             {/* Metadata */}
             <div className="hero-meta-row" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-              {Number(movie.vote_average) > 0 && (
+              {Number(movie.vote_average) > 0 && !isPreReleaseSpecial(movie) && (
                 <>
                   <span style={{ color: '#C8A96A', fontWeight: 600, fontSize: '13px' }}>
                     ★ {Number(movie.vote_average).toFixed(1)}
@@ -385,7 +387,7 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
 
             {/* Buttons */}
             <div className="hero-buttons">
-              <Link className={actionStyles.play} href={movie.media_type === 'tv' ? `/tv/${movie.id}?play=true` : `/movie/${movie.id}?play=true`} style={{
+              <Link className={actionStyles.play} href={isUpcomingTribute ? `/movie/${movie.id}` : movie.media_type === 'tv' ? `/tv/${movie.id}?play=true` : `/movie/${movie.id}?play=true`} style={{
                 display: 'inline-flex', alignItems: 'center', gap: '8px',
                 background: 'linear-gradient(90deg, #ECE8DD, #F9F6EE)',
                 color: '#080808', fontFamily: 'Inter, system-ui, sans-serif',
@@ -399,7 +401,7 @@ function HeroSlideshow({ movies }: { movies: Movie[] }) {
                 onMouseLeave={e => { e.currentTarget.style.opacity='1'; e.currentTarget.style.transform='translateY(0)'; }}
               >
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="#080808"><path d="M8 5v14l11-7z"/></svg>
-                Play Now
+                {isUpcomingTribute ? 'Enter Tribute' : 'Play Now'}
               </Link>
 
               <Link href={movie.media_type === 'tv' ? `/tv/${movie.id}` : `/movie/${movie.id}`} style={{

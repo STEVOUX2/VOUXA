@@ -14,6 +14,7 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { removeHistoryItem } from '@/app/actions/history';
 import { readLocalContinueWatching, removeLocalContinueWatching } from '@/lib/utils/continue-watching';
 import { pickAcclaimedSpotlight, useHourlySlot } from '@/lib/utils/spotlight';
+import { filterReleasedMedia, getLocalTodayIso } from '@/lib/utils/releaseFilter';
 import { X } from 'lucide-react';
 
 interface MovieData {
@@ -27,7 +28,7 @@ interface MovieData {
   popularGrid: any[];
 }
 
-const CACHE_KEY = 'vouxa_home_cache_v2';
+const CACHE_KEY = 'vouxa_home_cache_v3';
 const CACHE_TTL = 5 * 60 * 1000;
 export const CW_KEY = 'vouxa_continue_watching';
 
@@ -86,38 +87,39 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
 
     const cached = readCache();
     if (cached && cached.spotlightPool?.length) {
-      setHeroMovies(cached.hero);
-      setTop10Row(cached.top10);
-      setTrendingRow(cached.trending);
-      setTopRated(cached.topRated);
-      setSpotlightPool(cached.spotlightPool);
-      setComedy(cached.comedy);
-      setPopularGrid(cached.popularGrid);
+      setHeroMovies(filterReleasedMedia(cached.hero));
+      setTop10Row(filterReleasedMedia(cached.top10));
+      setTrendingRow(filterReleasedMedia(cached.trending));
+      setTopRated(filterReleasedMedia(cached.topRated));
+      setSpotlightPool(filterReleasedMedia(cached.spotlightPool));
+      setComedy(filterReleasedMedia(cached.comedy));
+      setPopularGrid(filterReleasedMedia(cached.popularGrid));
       setPhase1Done(true);
       setPhase2Done(true);
     } else {
+      const today = getLocalTodayIso();
       const trendingPromise = get('trending/all/day');
       const phase2Promise = Promise.all([
-        get('discover/movie?sort_by=vote_average.desc&vote_count.gte=4000&without_genres=99,10770'),
-        get('discover/movie?with_genres=35&vote_count.gte=500'),
+        get(`discover/movie?sort_by=vote_average.desc&vote_count.gte=4000&without_genres=99,10770&primary_release_date.lte=${today}`),
+        get(`discover/movie?with_genres=35&vote_count.gte=500&primary_release_date.lte=${today}`),
         Promise.all([
-          fetch(`https://api.tmdb.org/3/movie/popular?api_key=${KEY}&language=en-US&page=1`).then(r => r.json()),
-          fetch(`https://api.tmdb.org/3/movie/popular?api_key=${KEY}&language=en-US&page=2`).then(r => r.json()),
+          fetch(`https://api.tmdb.org/3/discover/movie?api_key=${KEY}&language=en-US&sort_by=popularity.desc&primary_release_date.lte=${today}&page=1`).then(r => r.json()),
+          fetch(`https://api.tmdb.org/3/discover/movie?api_key=${KEY}&language=en-US&sort_by=popularity.desc&primary_release_date.lte=${today}&page=2`).then(r => r.json()),
         ]).then(pages => Array.from(new Map(pages.flatMap((p: any) => p.results || []).map((m: any) => [m.id, m])).values())),
       ]);
 
       trendingPromise.then(trending => {
         if (!trending.length) { setFatalError('No content'); return; }
-        const mapped = trending.map((m: any) => ({ ...m, media_type: m.media_type || 'movie' }));
+        const mapped = filterReleasedMedia(trending.map((m: any) => ({ ...m, media_type: m.media_type || 'movie' })), today);
         setHeroMovies(mapped.slice(0, 20));
         setTop10Row(mapped.slice(0, 10));
         setTrendingRow(mapped.slice(1, 21));
         setPhase1Done(true);
 
         phase2Promise.then(([tr, com, pop]) => {
-          const topRatedData = (tr as any[]).slice(0, 20).map((m: any) => ({ ...m, media_type: 'movie' }));
-          const comedyData   = (com as any[]).slice(0, 20).map((m: any) => ({ ...m, media_type: 'movie' }));
-          const popularData  = (pop as any[]).map((m: any) => ({ ...m, media_type: m.media_type || 'movie' }));
+          const topRatedData = filterReleasedMedia((tr as any[]).map((m: any) => ({ ...m, media_type: 'movie' })), today).slice(0, 20);
+          const comedyData   = filterReleasedMedia((com as any[]).map((m: any) => ({ ...m, media_type: 'movie' })), today).slice(0, 20);
+          const popularData  = filterReleasedMedia((pop as any[]).map((m: any) => ({ ...m, media_type: m.media_type || 'movie' })), today);
           const latestHits = [...mapped, ...popularData].filter((m: any) => (Number(m.vote_count) || 0) >= 600 && (Number(m.vote_average) || 0) >= 7.4);
           const acclaimedPool = Array.from(new Map([...latestHits, ...topRatedData].map((m: any) => [String(m.id), m])).values());
           setTopRated(topRatedData);
@@ -188,7 +190,7 @@ export function HomePageClient({ continueWatching = [] }: { continueWatching?: a
             const first = enriched[0];
             setPersonalRecsLabel(first.title || 'Something You Watched');
             fetch(`https://api.tmdb.org/3/${first.mediaType === 'tv' ? 'tv' : 'movie'}/${first.tmdbId}/recommendations?api_key=${KEY}&language=en-US`)
-              .then(r => r.json()).then(data => setPersonalRecs((data.results || []).slice(0, 14).map((m: any) => ({ ...m, media_type: first.mediaType })))).catch(() => {});
+              .then(r => r.json()).then(data => setPersonalRecs(filterReleasedMedia((data.results || []).map((m: any) => ({ ...m, media_type: first.mediaType }))).slice(0, 14))).catch(() => {});
           }
         });
       } else {

@@ -11,13 +11,17 @@ import { usePlayerShield } from '@/lib/hooks/usePlayerShield';
 import { readLocalContinueWatching, upsertLocalContinueWatching } from '@/lib/utils/continue-watching';
 import { useHeroTrailer } from '@/lib/hooks/useHeroTrailer';
 import { PlayerShieldNotice } from '@/components/ui/PlayerShieldNotice';
-import { PlayerToolbar, ExitPlayerFullscreen, getVideoFitTransform, type ExternalSubtitleOption, type VideoFitMode } from '@/components/ui/PlayerToolbar';
+import { PlayerToolbar, ExitPlayerFullscreen, getVideoFitTransform, useFullscreenHudVisibility, type ExternalSubtitleOption, type VideoFitMode } from '@/components/ui/PlayerToolbar';
 import { VouxaLoader } from '@/components/ui/VouxaLoader';
 import { AuthModal } from '@/components/ui/AuthModal';
 import { DownloadModal } from '@/components/ui/DownloadModal';
 import { AddToPlaylistModal } from '@/components/ui/AddToPlaylistModal';
 import { CastStrip } from '@/components/ui/CastStrip';
 import { MovieCard } from '@/components/ui/MovieCard';
+import { AvengersDoomsdayTribute } from '@/components/tributes/AvengersDoomsdayTribute';
+import { DunePartThreeTribute } from '@/components/tributes/DunePartThreeTribute';
+import { filterReleasedMedia, getSpecialTributeType } from '@/lib/utils/releaseFilter';
+import { resolveRegionalRelease } from '@/lib/utils/regionalRelease';
 import dynamic from 'next/dynamic';
 
 const ReviewSection = dynamic(
@@ -51,12 +55,14 @@ function mergeMovieWithTmdb(initialMovie: any, detail: any) {
       release_date: detail.release_date,
       runtime: detail.runtime,
       vote_average: detail.vote_average,
+      release_dates: detail.release_dates,
       genres: detail.genres?.map((g: any) => g.name) || [],
       cast: detail.credits?.cast?.slice(0, 15) || [],
     };
   }
   return {
     ...initialMovie,
+    release_dates: detail.release_dates || initialMovie.release_dates,
     genres: detail.genres?.map((g: any) => g.name) || initialMovie.genres || [],
     cast: detail.credits?.cast?.slice(0, 15) || initialMovie.cast || [],
     runtime: detail.runtime || initialMovie.runtime,
@@ -70,10 +76,11 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
   const [loading, setLoading] = useState(!initialMovie && !initialTmdbDetail);
   const [error, setError] = useState<string | null>(null);
   const [trailerKey, setTrailerKey] = useState<string | null>(() => pickMovieTrailer(initialTmdbDetail?.videos));
-  const [similar, setSimilar] = useState<any[]>(() => (initialTmdbDetail?.similar?.results || []).slice(0, 15));
+  const [similar, setSimilar] = useState<any[]>(() => filterReleasedMedia((initialTmdbDetail?.similar?.results || []).slice(0, 15)));
   const [watchMovie, setWatchMovie] = useState(false);
   const [selectedServerIndex, setSelectedServerIndex] = useState(0);
   const [isVirtualFullscreen, setIsVirtualFullscreen] = useState(false);
+  const { hudVisible: fullscreenHudVisible, revealHud: revealFullscreenHud } = useFullscreenHudVisibility(isVirtualFullscreen);
   const [inWatchlist, setInWatchlist] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
   const [watchlistLoading, setWatchlistLoading] = useState(true);
@@ -85,7 +92,7 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
   const [showAuthMsg, setShowAuthMsg] = useState(false);
   const [showNotification, setShowNotification] = useState<{message: string, type: 'success' | 'error'} | null>(null);
   const [recommendations, setRecommendations] = useState<any[]>(() =>
-    (initialTmdbDetail?.recommendations?.results || []).slice(0, 20).map((m: any) => ({ ...m, media_type: 'movie' }))
+    filterReleasedMedia((initialTmdbDetail?.recommendations?.results || []).map((m: any) => ({ ...m, media_type: 'movie' }))).slice(0, 20)
   );
   const {
     iframeRef,
@@ -209,7 +216,21 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
     onProgress: handlePlayerProgress,
   });
 
+  const tributeType = getSpecialTributeType(movie || { id: idParam, tmdb_id: idParam });
+  const isTributePreRelease = useMemo(() => {
+    if (!tributeType || !movie) return false;
+    const resolved = resolveRegionalRelease(
+      movie,
+      null,
+      tributeType === 'doomsday'
+        ? { IN: '2026-12-17', US: '2026-12-18', GB: '2026-12-16', AU: '2026-12-16', DE: '2026-12-16', FR: '2026-12-16', JP: '2026-12-18' }
+        : { IN: '2026-12-18', US: '2026-12-18', GB: '2026-12-18', AU: '2026-12-16', DE: '2026-12-17', FR: '2026-12-16', JP: '2026-12-18' }
+    );
+    return !resolved.isReleased;
+  }, [tributeType, movie]);
+
   useEffect(() => {
+    if (isTributePreRelease) return;
     if (searchParams && searchParams.get('play') === 'true') {
       if (currentUserId) {
         setWatchMovie(true);
@@ -217,7 +238,7 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
         setShowAuthMsg(true);
       }
     }
-  }, [searchParams, currentUserId]);
+  }, [searchParams, currentUserId, isTributePreRelease]);
 
   useEffect(() => {
     if (initialStartSeconds > 0) {
@@ -454,14 +475,14 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
         if (!Number.isInteger(targetTmdbId) || targetTmdbId <= 0) throw new Error('Invalid movie ID');
 
         const res = await fetch(
-          `https://api.tmdb.org/3/movie/${targetTmdbId}?api_key=${KEY}&append_to_response=credits,videos,similar,recommendations&language=en-US`
+          `https://api.tmdb.org/3/movie/${targetTmdbId}?api_key=${KEY}&append_to_response=credits,videos,similar,recommendations,release_dates&language=en-US`
         );
         const detail = await res.json();
 
         const key = pickMovieTrailer(detail?.videos);
         if (key) setTrailerKey(key);
-        setSimilar((detail?.similar?.results || []).slice(0, 15));
-        setRecommendations((detail?.recommendations?.results || []).slice(0, 20).map((m: any) => ({ ...m, media_type: 'movie' })));
+        setSimilar(filterReleasedMedia((detail?.similar?.results || []).slice(0, 15)));
+        setRecommendations(filterReleasedMedia((detail?.recommendations?.results || []).map((m: any) => ({ ...m, media_type: 'movie' }))).slice(0, 20));
         setMovie((prev: any) => mergeMovieWithTmdb(prev || initialMovie, detail));
       } catch (err: any) {
         setError(err.message);
@@ -490,6 +511,74 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
   const year    = movie.release_date ? new Date(movie.release_date).getFullYear() : '';
   const runtime = movie.runtime ? `${Math.floor(movie.runtime / 60)}h ${movie.runtime % 60}m` : '';
   const backdropUrl = movie.backdrop_path ? `https://image.tmdb.org/t/p/original${movie.backdrop_path}` : '';
+
+  if (isTributePreRelease && tributeType) {
+    const TributeComponent =
+      tributeType === 'doomsday' ? AvengersDoomsdayTribute : DunePartThreeTribute;
+    return (
+      <>
+        <TributeComponent
+          movie={movie}
+          cast={cast}
+          trailerKey={trailerKey}
+          inWatchlist={inWatchlist}
+          watchlistLoading={watchlistLoading}
+          isFavorite={isFavorite}
+          onToggleWatchlist={handleWatchlistToggle}
+          onToggleFavorite={handleFavoriteToggle}
+          onOpenPlaylist={() => {
+            if (!currentUserId) {
+              setAuthOpen(true);
+              return;
+            }
+            setPlaylistOpen(true);
+          }}
+          onBack={() => router.back()}
+        />
+        <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
+        {movie && Number.isInteger(tmdbId) && tmdbId > 0 && (
+          <AddToPlaylistModal
+            isOpen={playlistOpen}
+            onClose={() => setPlaylistOpen(false)}
+            item={{
+              id: tmdbId,
+              mediaType: 'movie',
+              title: movie.title || 'Untitled',
+              posterPath: movie.poster_path || null,
+            }}
+            onNotify={showToast}
+          />
+        )}
+        {toast && (
+          <div
+            className="detail-toast"
+            style={{
+              position: 'fixed',
+              bottom: '32px',
+              right: '32px',
+              zIndex: 1000,
+              background: toast.type === 'error' ? 'rgba(123,16,22,0.92)' : 'rgba(15,15,15,0.92)',
+              border: toast.type === 'error' ? '1px solid rgba(239,68,68,0.3)' : '1px solid rgba(255,255,255,0.08)',
+              color: '#F2F2F0',
+              padding: '14px 24px',
+              borderRadius: '12px',
+              boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
+              backdropFilter: 'blur(10px)',
+              fontFamily: 'Inter, sans-serif',
+              fontSize: '13px',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+            }}
+          >
+            {toast.type === 'error' ? <AlertCircle size={16} style={{ color: '#ff6b6b' }} /> : <CheckCircle size={16} style={{ color: '#22c55e' }} />}
+            {toast.message}
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <>
@@ -814,6 +903,7 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
       {watchMovie && (
         <div
           ref={playerOverlayRef}
+          onPointerDownCapture={isVirtualFullscreen ? revealFullscreenHud : undefined}
           style={{
             position: 'fixed', inset: 0, width: '100vw', height: '100dvh', zIndex: 9999, background: '#000',
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
@@ -844,6 +934,8 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
                 onExit={exitFullscreen}
                 videoFitMode={videoFitMode}
                 onCycleVideoFit={cycleVideoFit}
+                hudVisible={fullscreenHudVisible}
+                onRevealHud={revealFullscreenHud}
               />
             )}
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 0 }}>

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { MovieCard } from '@/components/ui/MovieCard';
 import { VouxaLoader } from '@/components/ui/VouxaLoader';
+import { filterReleasedMedia } from '@/lib/utils/releaseFilter';
 
 interface CategoryClientProps {
   title: string;
@@ -32,10 +33,10 @@ export function CategoryClient({ title, endpoint }: CategoryClientProps) {
         const all = [...(data1.results || []), ...(data2.results || [])];
         
         // Ensure media_type is set for MovieCard formatting
-        const mapped = all.map((m: any) => ({
+        const mapped = filterReleasedMedia(all.map((m: any) => ({
           ...m,
           media_type: m.media_type || (endpoint.includes('movie') ? 'movie' : 'tv')
-        }));
+        })));
 
         setMovies(mapped);
       } catch (err: any) {

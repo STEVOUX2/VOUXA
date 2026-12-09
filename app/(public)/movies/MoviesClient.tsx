@@ -7,8 +7,9 @@ import { EditorialSpotlight } from '@/components/ui/EditorialSpotlight';
 import { MobileHomeHeader } from '@/components/ui/MobileHomeHeader';
 import { VouxaLoader } from '@/components/ui/VouxaLoader';
 import { pickAcclaimedSpotlight, useHourlySlot } from '@/lib/utils/spotlight';
+import { filterReleasedMedia, getLocalTodayIso } from '@/lib/utils/releaseFilter';
 
-const MOVIES_CACHE_KEY = 'vouxa_movies_cache_v2';
+const MOVIES_CACHE_KEY = 'vouxa_movies_cache_v3';
 const CACHE_TTL = 5 * 60 * 1000;
 
 interface MoviesData {
@@ -52,18 +53,20 @@ export function MoviesClient() {
         .then(j => (j.results || j).map((m: any) => ({ ...m, media_type: 'movie' })))
         .catch(() => []);
 
+    const today = getLocalTodayIso();
     const phase2Promise = Promise.all([
-      get('movie/popular'),
-      get('discover/movie?sort_by=vote_average.desc&vote_count.gte=4000&without_genres=99,10770'),
-      get('discover/movie?with_genres=28'),
-      get('discover/movie?with_genres=35'),
-      get('discover/movie?with_genres=878'),
-      get('discover/movie?with_genres=12'),
-      get('discover/movie?with_genres=27'),
-      get('discover/movie?with_genres=10749'),
+      get(`discover/movie?sort_by=popularity.desc&primary_release_date.lte=${today}`),
+      get(`discover/movie?sort_by=vote_average.desc&vote_count.gte=4000&without_genres=99,10770&primary_release_date.lte=${today}`),
+      get(`discover/movie?with_genres=28&primary_release_date.lte=${today}`),
+      get(`discover/movie?with_genres=35&primary_release_date.lte=${today}`),
+      get(`discover/movie?with_genres=878&primary_release_date.lte=${today}`),
+      get(`discover/movie?with_genres=12&primary_release_date.lte=${today}`),
+      get(`discover/movie?with_genres=27&primary_release_date.lte=${today}`),
+      get(`discover/movie?with_genres=10749&primary_release_date.lte=${today}`),
     ]);
 
-    get('trending/movie/day').then((trending) => {
+    get('trending/movie/day').then((rawTrending) => {
+      const trending = filterReleasedMedia(rawTrending, today);
       if (trending.length > 0) {
         setData({
           hero: trending.slice(0, 20),
@@ -80,18 +83,20 @@ export function MoviesClient() {
       }
 
       phase2Promise.then(([popular, topRated, action, comedy, scifi, adventure, horror, romance]) => {
-        const fallbackHero = trending.length ? trending : popular.length ? popular : topRated;
+        const cleanPopular = filterReleasedMedia(popular, today);
+        const cleanTopRated = filterReleasedMedia(topRated, today);
+        const fallbackHero = trending.length ? trending : cleanPopular.length ? cleanPopular : cleanTopRated;
         const payload: MoviesData = {
           hero: fallbackHero.slice(0, 20),
-          trending: trending.slice(0, 20),
-          popular: popular.slice(0, 20),
-          topRated: topRated.slice(0, 20),
-          action: action.slice(0, 20),
-          comedy: comedy.slice(0, 20),
-          scifi: scifi.slice(0, 20),
-          adventure: adventure.slice(0, 20),
-          horror: horror.slice(0, 20),
-          romance: romance.slice(0, 20),
+          trending: (trending.length ? trending : cleanPopular).slice(0, 20),
+          popular: cleanPopular.slice(0, 20),
+          topRated: cleanTopRated.slice(0, 20),
+          action: filterReleasedMedia(action, today).slice(0, 20),
+          comedy: filterReleasedMedia(comedy, today).slice(0, 20),
+          scifi: filterReleasedMedia(scifi, today).slice(0, 20),
+          adventure: filterReleasedMedia(adventure, today).slice(0, 20),
+          horror: filterReleasedMedia(horror, today).slice(0, 20),
+          romance: filterReleasedMedia(romance, today).slice(0, 20),
         };
         setData(payload);
         if (payload.hero.length > 0) {

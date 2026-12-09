@@ -16,7 +16,7 @@ async function fetchTmdbMovie(tmdbId: number, language: string = 'en-US') {
   if (!Number.isInteger(tmdbId) || tmdbId <= 0) return null;
   try {
     const data = await fetchTmdbJson<any>(
-      `/movie/${tmdbId}?append_to_response=credits,videos,similar,recommendations&language=${encodeURIComponent(language)}`,
+      `/movie/${tmdbId}?append_to_response=credits,videos,similar,recommendations,release_dates&language=${encodeURIComponent(language)}`,
       { revalidate: 300, timeoutMs: 4500 }
     );
     return data?.id ? data : null;

@@ -15,8 +15,10 @@ export function Footer() {
 
   return (
     <footer className="site-footer" style={{ 
+      position: 'relative',
+      zIndex: 20,
       background: '#080808', 
-      borderTop: '1px solid rgba(255,255,255,0.03)', 
+      borderTop: '1px solid rgba(255,255,255,0.04)', 
       padding: '80px 24px 32px', 
       display: 'flex', 
       flexDirection: 'column', 
