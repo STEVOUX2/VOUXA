@@ -623,6 +623,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
   return (
     <>
     <style>{`
+      .detail-hero-box { height: 100vh; height: 100dvh; min-height: 540px; }
       @media (max-width: 1023px) {
         .detail-hero-content { bottom: 48px !important; left: 32px !important; right: 32px !important; }
         .detail-main-content { padding: 40px 32px 80px 32px !important; }
@@ -632,12 +633,14 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
       @media (max-width: 767px) {
         .detail-hero-content { bottom: 24px !important; left: 16px !important; right: 16px !important; }
         .detail-hero-title { font-size: clamp(2rem, 8vw, 3rem) !important; margin-bottom: 12px !important; }
-        .detail-main-content { padding: 32px 16px 64px 16px !important; }
+        .detail-main-content { padding: 32px 16px calc(108px + env(safe-area-inset-bottom)) 16px !important; }
         .detail-buttons { gap: 8px !important; }
         .detail-buttons button, .detail-buttons > div { min-height: 44px !important; }
-        .detail-back-btn, .detail-mute-btn { top: 24px !important; }
+        .detail-back-btn, .detail-mute-btn { top: max(20px, env(safe-area-inset-top)) !important; }
         .detail-back-btn { left: 16px !important; }
         .detail-mute-btn { right: 16px !important; }
+        .detail-toast { bottom: calc(96px + env(safe-area-inset-bottom)) !important; left: 16px !important; right: 16px !important; text-align: center; }
+        .tv-upnext-card { left: 16px !important; right: 16px !important; bottom: max(16px, env(safe-area-inset-bottom)) !important; max-width: none !important; }
         .episode-item { flex-direction: column !important; align-items: flex-start !important; gap: 12px !important; }
         .episode-item > div:first-child { width: 100% !important; height: auto !important; aspect-ratio: 16/9; }
         .detail-recs { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)) !important; gap: 12px !important; }
@@ -696,6 +699,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
             />
             {upNext && (
               <div
+                className="tv-upnext-card"
                 style={{
                   position: 'absolute',
                   right: '24px',
@@ -703,6 +707,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
                   zIndex: 5,
                   background: 'rgba(18, 18, 20, 0.94)',
                   backdropFilter: 'blur(12px)',
+                  WebkitBackdropFilter: 'blur(12px)',
                   border: '1px solid rgba(255,255,255,0.14)',
                   borderRadius: '12px',
                   padding: '14px 16px',
@@ -759,7 +764,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
       )}
 
       {/* ── HERO SECTION ── */}
-      <div style={{ position: 'relative', width: '100%', height: '100vh', overflow: 'hidden', backgroundColor: '#080808' }}>
+      <div className="detail-hero-box" style={{ position: 'relative', width: '100%', overflow: 'hidden', backgroundColor: '#080808' }}>
         
         {/* YouTube Trailer Background */}
         {trailerKey && trailerEmbedUrl && (
@@ -1214,7 +1219,7 @@ export function TvDetailClient({ idParam, initialTv = null, initialEpisodes = []
       )}
 
       {toast && (
-        <div style={{
+        <div className="detail-toast" style={{
           position: 'fixed', bottom: '32px', right: '32px', zIndex: 1000,
           background: toast.type === 'error' ? 'rgba(123,16,22,0.92)' : 'rgba(15,15,15,0.92)',
           border: toast.type === 'error' ? '1px solid rgba(239,68,68,0.3)' : '1px solid rgba(255,255,255,0.08)',

@@ -15,6 +15,9 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://vouxa.site';
 export const viewport: Viewport = {
   themeColor: '#080808',
   colorScheme: 'dark',
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
 };
 
 export const metadata: Metadata = {

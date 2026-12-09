@@ -60,6 +60,18 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
+}
+
+@media (max-width: 850px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
 }
 
 html.lenis, html.lenis body {

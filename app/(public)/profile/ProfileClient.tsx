@@ -169,109 +169,120 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
         * { box-sizing: border-box; }
         .profile-nav-link { text-decoration: none; }
-        .profile-nav-link:hover .profile-nav-item { background: rgba(255,255,255,0.06) !important; border-color: rgba(255,255,255,0.1) !important; }
-        .toggle-row:hover { background: rgba(255,255,255,0.04) !important; }
-        .action-btn:hover { opacity: 0.85; transform: translateY(-1px); }
-        .sidebar-link:hover { background: rgba(255,255,255,0.05) !important; color: #F2F2F0 !important; }
+        @media (hover: hover) {
+          .profile-nav-link:hover .profile-nav-item { background: rgba(255,255,255,0.06) !important; border-color: rgba(255,255,255,0.1) !important; }
+          .toggle-row:hover { background: rgba(255,255,255,0.04) !important; }
+          .action-btn:hover { opacity: 0.85; transform: translateY(-1px); }
+          .sidebar-link:hover { background: rgba(255,255,255,0.05) !important; color: #F2F2F0 !important; }
+        }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-        .fade-in { animation: fadeIn 0.3s ease; }
+        .fade-in { animation: fadeIn 0.25s ease; }
         @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
-        @keyframes slideIn { from { opacity: 0; transform: translateX(20px) translateY(0); } to { opacity: 1; transform: translateX(0) translateY(0); } }
+        @keyframes slideIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
         
         @media (max-width: 768px) {
-          .banner-container { height: 160px !important; }
-          .profile-container { padding: 0 16px 80px !important; }
-          .profile-header-row { flex-direction: column !important; align-items: center !important; margin-bottom: 32px !important; }
-          .profile-avatar-group { flex-direction: column !important; align-items: center !important; margin-top: -60px !important; text-align: center; }
-          .profile-avatar { width: 100px !important; height: 100px !important; }
-          .header-actions-group { flex-wrap: wrap !important; justify-content: center !important; margin-top: 16px !important; }
+          .banner-container { height: calc(130px + env(safe-area-inset-top)) !important; }
+          .profile-container { padding: 0 16px calc(116px + env(safe-area-inset-bottom)) !important; }
+          .profile-header-row { flex-direction: column !important; align-items: center !important; margin-bottom: 24px !important; gap: 16px !important; }
+          .profile-avatar-group { flex-direction: column !important; align-items: center !important; margin-top: -52px !important; gap: 12px !important; text-align: center; width: 100% !important; }
+          .profile-avatar { width: 96px !important; height: 96px !important; font-size: 36px !important; }
+          .profile-meta-wrap { width: 100%; padding-bottom: 0 !important; }
+          .profile-meta-title { justify-content: center !important; flex-wrap: wrap !important; gap: 8px !important; }
+          .profile-meta-title h1 { font-size: 24px !important; }
+          .profile-email-line { font-size: 13px !important; word-break: break-word !important; }
+          .profile-bio-line { margin-left: auto !important; margin-right: auto !important; }
+          .header-actions-group { width: 100% !important; display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 8px !important; padding-bottom: 0 !important; margin-top: 4px !important; }
+          .header-actions-group form { width: 100% !important; margin: 0 !important; }
+          .header-actions-group .action-btn { width: 100% !important; min-height: 44px !important; padding: 10px 6px !important; justify-content: center !important; font-size: 11.5px !important; white-space: nowrap !important; gap: 5px !important; }
           
-          /* Horizontal swipeable stats */
           .stats-strip { 
-            display: flex !important; 
-            flex-direction: row !important; 
-            overflow-x: auto !important; 
-            scrollbar-width: none !important;
-            -webkit-overflow-scrolling: touch !important;
-            gap: 12px !important; 
-            padding: 4px !important;
-            margin: 0 auto 32px auto !important;
-            width: max-content !important;
-            max-width: 100% !important;
+            display: grid !important; 
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important; 
+            gap: 10px !important; 
+            margin: 0 0 24px 0 !important;
+            width: 100% !important;
           }
-          .stats-strip::-webkit-scrollbar { display: none !important; }
           .stats-item { 
-            padding: 16px !important; 
-            flex-direction: column !important; 
-            align-items: flex-start !important; 
-            gap: 12px !important; 
-            min-width: 150px !important; 
-            flex-shrink: 0 !important; 
+            padding: 14px !important; 
+            gap: 10px !important; 
+            min-width: 0 !important; 
+            border-radius: 14px !important;
           }
+          .stats-item > div:first-child { width: 38px !important; height: 38px !important; border-radius: 10px !important; }
+          .stats-item > div:last-child > div:first-child { font-size: 19px !important; }
+          .stats-item > div:last-child > div:last-child { font-size: 11px !important; }
 
-          /* Tabs perfectly centered but scrollable */
           .tabs-container { 
             display: flex !important;
             overflow-x: auto !important; 
+            width: 100% !important;
             max-width: 100% !important; 
             -webkit-overflow-scrolling: touch !important; 
-            margin: 0 auto 32px auto !important;
+            margin: 0 0 20px 0 !important;
             scrollbar-width: none !important;
-            width: max-content !important;
             padding: 4px !important;
+            gap: 4px !important;
           }
           .tabs-container::-webkit-scrollbar { display: none !important; }
+          .tabs-container button {
+            flex: 0 0 auto !important;
+            padding: 10px 14px !important;
+            min-height: 40px !important;
+            white-space: nowrap !important;
+            font-size: 12.5px !important;
+          }
           
           .two-column-layout { 
             grid-template-columns: 1fr !important; 
             display: flex !important; 
             flex-direction: column !important; 
-            gap: 24px !important; 
+            gap: 18px !important; 
             align-items: stretch !important; 
           }
-          .fade-in { width: 100% !important; }
+          .fade-in { width: 100% !important; min-width: 0 !important; }
           .left-sidebar { 
             width: 100% !important; 
             overflow: hidden !important; 
             display: flex !important;
             flex-direction: column !important; 
-            align-items: center !important; 
+            align-items: stretch !important; 
           }
           
-          /* Quick Links swipeable row */
           .sidebar-inner { 
             display: flex !important; 
             flex-direction: row !important; 
             overflow-x: auto !important; 
-            padding: 4px !important; 
-            margin: 0 auto !important;
+            padding: 2px !important; 
+            margin: 0 !important;
             background: transparent !important;
             border: none !important;
             white-space: nowrap !important; 
             border-radius: 0 !important; 
             scrollbar-width: none !important;
             -webkit-overflow-scrolling: touch !important;
-            width: max-content !important;
-            max-width: 100% !important;
+            width: 100% !important;
             justify-content: flex-start !important;
-            gap: 12px !important;
+            gap: 8px !important;
           }
           .sidebar-inner::-webkit-scrollbar { display: none !important; }
-          .sidebar-inner > a:first-of-type { margin-left: 0 !important; }
-          
-          .sidebar-title { 
-            display: none !important;
-          }
-          .sidebar-link { border-bottom: none !important; border-right: none !important; padding: 12px 20px !important; border-radius: 12px !important; background: rgba(255,255,255,0.04) !important; border: 1px solid rgba(255,255,255,0.08) !important; flex-shrink: 0 !important; font-size: 13px !important; }
+          .sidebar-title { display: none !important; }
+          .sidebar-link { min-height: 42px !important; padding: 10px 14px !important; border-radius: 12px !important; background: rgba(255,255,255,0.04) !important; border: 1px solid rgba(255,255,255,0.08) !important; flex-shrink: 0 !important; font-size: 12.5px !important; }
           .sidebar-link > svg:last-child { display: none !important; }
           
-          .account-grid { grid-template-columns: 1fr !important; gap: 16px !important; }
+          .account-grid { grid-template-columns: 1fr !important; gap: 14px !important; padding: 18px !important; }
           .badges-grid { grid-template-columns: 1fr !important; }
-          .prefs-grid { grid-template-columns: 1fr !important; }
-          .edit-avatar-group { flex-direction: column !important; text-align: center !important; }
+          .prefs-grid { grid-template-columns: 1fr !important; gap: 14px !important; }
+          .edit-avatar-group { flex-direction: column !important; text-align: center !important; padding: 16px !important; gap: 14px !important; }
+          .profile-card-head { padding: 16px 18px !important; }
+          .profile-card-body { padding: 18px !important; }
+          .toggle-row { padding: 14px !important; gap: 12px !important; }
+          .toggle-switch { margin-left: 10px !important; }
+          .profile-submit-btn { width: 100% !important; justify-content: center !important; min-height: 48px !important; }
+          .profile-modal-backdrop { padding: 0 !important; align-items: flex-end !important; }
+          .profile-modal-card { border-radius: 22px 22px 0 0 !important; max-width: 100% !important; max-height: 92dvh !important; padding: 22px 18px max(24px, env(safe-area-inset-bottom)) !important; }
+          .profile-toast { bottom: calc(92px + env(safe-area-inset-bottom)) !important; right: 16px !important; left: 16px !important; justify-content: center !important; }
         }
       `}</style>
 
@@ -322,15 +333,15 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
             </div>
 
             {/* Name & meta */}
-            <div style={{ paddingBottom: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '6px' }}>
+            <div className="profile-meta-wrap" style={{ paddingBottom: '8px' }}>
+              <div className="profile-meta-title" style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '6px' }}>
                 <h1 style={{ fontSize: '32px', fontWeight: 800, color: '#F2F2F0', margin: 0, letterSpacing: '-0.03em' }}>{username}</h1>
                 {isAdmin && (
                   <span style={{ background: 'linear-gradient(135deg, rgba(123,16,22,0.3), rgba(93,15,20,0.2))', border: '1px solid rgba(123,16,22,0.5)', borderRadius: '20px', padding: '3px 10px', fontSize: '11px', fontWeight: 700, color: '#ff6b6b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Admin</span>
                 )}
               </div>
-              <div style={{ fontSize: '14px', color: '#7E7E7E', fontWeight: 400 }}>{user.email}{currentUsername ? ` • @${currentUsername}` : ''}</div>
-              {liveBio && <div style={{ fontSize: '13px', color: '#B9B9B9', marginTop: '6px', maxWidth: '480px', lineHeight: 1.4 }}>{liveBio}</div>}
+              <div className="profile-email-line" style={{ fontSize: '14px', color: '#7E7E7E', fontWeight: 400 }}>{user.email}{currentUsername ? ` • @${currentUsername}` : ''}</div>
+              {liveBio && <div className="profile-bio-line" style={{ fontSize: '13px', color: '#B9B9B9', marginTop: '6px', maxWidth: '480px', lineHeight: 1.4 }}>{liveBio}</div>}
             </div>
           </div>
 
@@ -609,11 +620,11 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
 
             {activeTab === 'settings' && (
               <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '16px', overflow: 'hidden' }}>
-                <div style={{ padding: '20px 28px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                <div className="profile-card-head" style={{ padding: '20px 28px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                   <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#F2F2F0' }}>Edit Profile</h2>
                   <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#7E7E7E' }}>Update your display name, username, bio, and avatar</p>
                 </div>
-                <div style={{ padding: '28px' }}>
+                <div className="profile-card-body" style={{ padding: '28px' }}>
                   <form onSubmit={handleSave}>
                     {/* Avatar */}
                     <div className="edit-avatar-group" style={{ display: 'flex', alignItems: 'center', gap: '24px', marginBottom: '32px', padding: '24px', background: 'rgba(255,255,255,0.02)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
@@ -668,7 +679,7 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
                     </div>
 
                     <div style={{ display: 'flex', gap: '12px' }}>
-                      <button type="submit" disabled={loading} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#7B1016', border: 'none', borderRadius: '10px', padding: '12px 24px', color: '#fff', fontSize: '14px', fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1, transition: 'all 0.2s' }}>
+                      <button className="profile-submit-btn" type="submit" disabled={loading} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#7B1016', border: 'none', borderRadius: '10px', padding: '12px 24px', color: '#fff', fontSize: '14px', fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1, transition: 'all 0.2s' }}>
                         {loading ? 'Saving...' : 'Save Changes'}
                       </button>
                     </div>
@@ -679,11 +690,11 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
 
             {activeTab === 'preferences' && (
               <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '16px', overflow: 'visible' }}>
-                <div style={{ padding: '20px 28px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                <div className="profile-card-head" style={{ padding: '20px 28px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                   <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#F2F2F0' }}>Playback Preferences</h2>
                   <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#7E7E7E' }}>Customize your streaming experience</p>
                 </div>
-                <div style={{ padding: '28px' }}>
+                <div className="profile-card-body" style={{ padding: '28px' }}>
                   <form onSubmit={handleSavePrefs}>
                     <div ref={prefsContainerRef} className="prefs-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '24px' }}>
                       {/* Language Select */}
@@ -761,11 +772,11 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
                         { label: 'Email Notifications', desc: 'Receive recommendations and account updates.', value: emailNotifications, toggle: () => setEmailNotifications(!emailNotifications) },
                       ].map((pref, i) => (
                         <div key={i} className="toggle-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', background: 'rgba(255,255,255,0.02)', borderRadius: '10px', transition: 'background 0.2s' }}>
-                          <div>
+                          <div style={{ minWidth: 0 }}>
                             <div style={{ fontSize: '14px', fontWeight: 600, color: '#F2F2F0', marginBottom: '3px' }}>{pref.label}</div>
                             <div style={{ fontSize: '12px', color: '#7E7E7E' }}>{pref.desc}</div>
                           </div>
-                          <div onClick={pref.toggle} style={{ width: '44px', height: '24px', background: pref.value ? '#7B1016' : 'rgba(255,255,255,0.1)', borderRadius: '12px', position: 'relative', cursor: 'pointer', transition: 'background 0.25s', flexShrink: 0, marginLeft: '24px' }}>
+                          <div className="toggle-switch" onClick={pref.toggle} role="switch" aria-checked={pref.value} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pref.toggle(); } }} style={{ width: '44px', height: '24px', background: pref.value ? '#7B1016' : 'rgba(255,255,255,0.1)', borderRadius: '12px', position: 'relative', cursor: 'pointer', transition: 'background 0.25s', flexShrink: 0, marginLeft: '24px' }}>
                             <div style={{ position: 'absolute', top: '2px', left: pref.value ? '22px' : '2px', width: '20px', height: '20px', background: pref.value ? '#ff6b6b' : '#fff', borderRadius: '50%', transition: 'left 0.25s', boxShadow: '0 1px 4px rgba(0,0,0,0.3)' }} />
                           </div>
                         </div>
@@ -776,6 +787,7 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
                       <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#F2F2F0', marginBottom: '8px' }}>Data & Privacy</h3>
                       <p style={{ fontSize: '12px', color: '#7E7E7E', marginBottom: '16px' }}>Manage your viewing data and history.</p>
                       <button 
+                        className="profile-submit-btn"
                         type="button" 
                         onClick={handleClearHistory}
                         disabled={isClearingHistory}
@@ -792,7 +804,7 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
                       </button>
                     </div>
 
-                    <button type="submit" disabled={prefsLoading} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#7B1016', border: 'none', borderRadius: '10px', padding: '12px 24px', color: '#fff', fontSize: '14px', fontWeight: 700, cursor: prefsLoading ? 'not-allowed' : 'pointer', opacity: prefsLoading ? 0.7 : 1, transition: 'all 0.2s' }}>
+                    <button className="profile-submit-btn" type="submit" disabled={prefsLoading} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#7B1016', border: 'none', borderRadius: '10px', padding: '12px 24px', color: '#fff', fontSize: '14px', fontWeight: 700, cursor: prefsLoading ? 'not-allowed' : 'pointer', opacity: prefsLoading ? 0.7 : 1, transition: 'all 0.2s' }}>
                       {prefsLoading ? 'Saving...' : 'Save Preferences'}
                     </button>
                   </form>
@@ -805,8 +817,8 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
 
       {/* Edit Profile Modal */}
       {isEditing && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)', padding: '16px' }}>
-          <div style={{ width: '100%', maxWidth: '440px', maxHeight: '90vh', overflowY: 'auto', background: '#111', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '20px', padding: '28px', boxShadow: '0 24px 80px rgba(0,0,0,0.6)' }}>
+        <div className="profile-modal-backdrop" style={{ position: 'fixed', inset: 0, zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.85)', WebkitBackdropFilter: 'blur(10px)', backdropFilter: 'blur(10px)', padding: '16px' }}>
+          <div className="profile-modal-card" style={{ width: '100%', maxWidth: '440px', maxHeight: '90dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', background: '#111', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '20px', padding: '28px', boxShadow: '0 24px 80px rgba(0,0,0,0.6)' }}>
             <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#F2F2F0', margin: '0 0 24px' }}>Edit Profile</h2>
             <form onSubmit={handleSave}>
               <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
@@ -836,12 +848,12 @@ export function ProfileClient({ user, profile, preferences, totalWatchedCount, t
         </div>
       )}
       {toast && (
-        <div style={{
-          position: 'fixed', bottom: '32px', right: '32px', zIndex: 1000,
+        <div className="profile-toast" style={{
+          position: 'fixed', bottom: '32px', right: '32px', zIndex: 1300,
           background: toast.type === 'error' ? 'rgba(123,16,22,0.92)' : 'rgba(15,15,15,0.92)',
           border: toast.type === 'error' ? '1px solid rgba(239,68,68,0.3)' : '1px solid rgba(255,255,255,0.08)',
-          color: '#F2F2F0', padding: '14px 24px', borderRadius: '12px',
-          boxShadow: '0 12px 40px rgba(0,0,0,0.5)', backdropFilter: 'blur(10px)',
+          color: '#F2F2F0', padding: '14px 20px', borderRadius: '12px',
+          boxShadow: '0 12px 40px rgba(0,0,0,0.5)', WebkitBackdropFilter: 'blur(10px)', backdropFilter: 'blur(10px)',
           fontFamily: 'Inter, sans-serif', fontSize: '13px', fontWeight: 600,
           display: 'flex', alignItems: 'center', gap: '10px',
           animation: 'slideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1)'

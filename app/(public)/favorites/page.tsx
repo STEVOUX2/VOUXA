@@ -33,10 +33,10 @@ export default async function FavoritesPage() {
           box-shadow: 0 16px 32px rgba(123, 16, 22, 0.15);
         }
         @media (max-width: 768px) {
-          .favorites-page { padding: 100px 16px 40px !important; }
-          .favorites-header { flex-direction: column !important; align-items: flex-start !important; gap: 16px !important; }
-          .favorites-stats { flex-direction: column !important; gap: 8px !important; padding-left: 0 !important; }
-          .favorites-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)) !important; gap: 16px !important; }
+          .favorites-page { padding: max(84px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom)) !important; min-height: 100dvh !important; }
+          .favorites-header { flex-direction: column !important; align-items: flex-start !important; gap: 12px !important; margin-bottom: 28px !important; }
+          .favorites-stats { flex-direction: row !important; flex-wrap: wrap !important; gap: 16px !important; padding-left: 0 !important; }
+          .favorites-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 14px !important; }
         }
       `}} />
       <div style={{ maxWidth: '1400px', margin: '0 auto' }}>

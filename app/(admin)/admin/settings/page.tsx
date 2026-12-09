@@ -29,17 +29,27 @@ export default async function AdminSettingsPage() {
   };
 
   return (
-    <div style={{ paddingTop: '100px', paddingBottom: '100px', maxWidth: '1200px', margin: '0 auto', padding: '100px 32px' }}>
+    <div className="admin-settings-wrap" style={{ maxWidth: '1200px', margin: '0 auto', padding: '96px 24px 80px' }}>
+      <style>{`
+        @media (max-width: 768px) {
+          .admin-settings-wrap { padding: 80px 14px calc(48px + env(safe-area-inset-bottom)) !important; }
+          .admin-settings-head { gap: 12px !important; margin-bottom: 24px !important; }
+          .admin-settings-icon { padding: 12px !important; }
+          .admin-settings-icon svg { width: 22px !important; height: 22px !important; }
+          .admin-settings-head h1 { font-size: 24px !important; }
+          .admin-settings-head p { font-size: 13.5px !important; }
+        }
+      `}</style>
       
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '40px' }}>
-        <div style={{ background: 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '50%' }}>
+      <div className="admin-settings-head" style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '36px' }}>
+        <div className="admin-settings-icon" style={{ background: 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '50%', flexShrink: 0 }}>
           <SettingsIcon size={32} className="text-vtext-muted" />
         </div>
-        <div>
-          <h1 style={{ fontSize: '32px', fontWeight: 800, color: '#F2F2F0', margin: '0 0 8px 0', letterSpacing: '-0.02em' }}>
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ fontSize: '32px', fontWeight: 800, color: '#F2F2F0', margin: '0 0 6px 0', letterSpacing: '-0.02em' }}>
             Platform Settings
           </h1>
-          <p style={{ color: '#7E7E7E', fontSize: '16px', margin: 0, fontWeight: 500 }}>
+          <p style={{ color: '#7E7E7E', fontSize: '15px', margin: 0, fontWeight: 500 }}>
             Manage global platform visibility and announcements.
           </p>
         </div>

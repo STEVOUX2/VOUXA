@@ -102,9 +102,10 @@ export default function ReviewsClient({ initialReviews }: ReviewsClientProps) {
     <div className="reviews-page" style={{ maxWidth: '1200px', margin: '0 auto', padding: '0 24px' }}>
       <style>{`
         @media (max-width: 768px) {
-          .reviews-page { padding: 0 16px !important; }
+          .reviews-page { padding: max(84px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom)) !important; }
           .reviews-header { flex-direction: column !important; align-items: flex-start !important; gap: 16px !important; }
-          .reviews-filters { width: 100% !important; overflow-x: auto; white-space: nowrap; padding-bottom: 4px; }
+          .reviews-filters { width: 100% !important; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; white-space: nowrap; padding-bottom: 4px; }
+          .reviews-filters::-webkit-scrollbar { display: none; }
           .review-card { flex-direction: column !important; align-items: flex-start !important; padding: 16px !important; gap: 16px !important; }
           .review-card-top { width: 100% !important; flex-direction: column !important; align-items: flex-start !important; gap: 8px !important; }
           .review-card-meta { width: 100% !important; flex-direction: column !important; align-items: flex-start !important; gap: 12px !important; }

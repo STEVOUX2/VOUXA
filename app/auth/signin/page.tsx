@@ -50,7 +50,7 @@ function Input({
           borderRadius: '10px',
           padding: '11px 16px',
           color: '#F2F2F0',
-          fontSize: '14px',
+          fontSize: '16px',
           fontFamily: 'Inter, sans-serif',
           outline: 'none',
           transition: 'border-color 0.2s',
@@ -159,6 +159,7 @@ function SignInContent() {
     width: '100%',
     maxWidth: '440px',
     backdropFilter: 'blur(20px)',
+    WebkitBackdropFilter: 'blur(20px)',
     boxShadow: '0 25px 50px rgba(0,0,0,0.6), 0 0 80px rgba(123,16,22,0.08)',
   };
 
@@ -215,17 +216,25 @@ function SignInContent() {
   };
 
   return (
-    <div style={{
-      minHeight: '100vh',
+    <div className="signin-page" style={{
+      minHeight: '100dvh',
       background: '#080808',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      padding: '24px',
+      padding: 'max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom))',
       fontFamily: 'Inter, system-ui, sans-serif',
       position: 'relative',
       overflow: 'hidden',
     }}>
+      <style>{`
+        @media (max-width: 600px) {
+          .signin-card {
+            padding: 28px 20px !important;
+            border-radius: 20px !important;
+          }
+        }
+      `}</style>
       {/* Background glow */}
       <div style={{
         position: 'absolute', top: '-200px', left: '50%', transform: 'translateX(-50%)',
@@ -234,7 +243,7 @@ function SignInContent() {
         pointerEvents: 'none',
       }} />
 
-      <div style={cardStyle}>
+      <div className="signin-card" style={cardStyle}>
         {/* Logo */}
         <div style={{ textAlign: 'center', marginBottom: '32px' }}>
           <Link href="/" style={{ textDecoration: 'none' }}>

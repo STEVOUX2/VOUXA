@@ -168,15 +168,16 @@ export default function HistoryClient({ initialItems }: { initialItems: InitialI
     }}>
       <style>{`
         @media (max-width: 768px) {
-          .history-container { padding: 100px 16px 40px !important; }
-          .history-header { flex-direction: column !important; gap: 16px !important; align-items: flex-start !important; }
-          .history-stats { flex-direction: column !important; gap: 16px !important; padding: 16px 0 !important; }
-          .history-stats > div:nth-child(even) { height: 1px !important; width: 100% !important; margin: 4px 0 !important; }
-          .history-controls { flex-direction: column !important; align-items: stretch !important; gap: 16px !important; padding: 16px !important; }
-          .history-filters { overflow-x: auto; white-space: nowrap; padding-bottom: 8px; }
-          .history-search-sort { flex-direction: column !important; min-width: 100% !important; }
-          .history-search-sort input, .history-search-sort select { width: 100% !important; }
-          .history-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)) !important; gap: 16px !important; }
+          .history-container { padding: max(84px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom)) !important; }
+          .history-header { flex-direction: column !important; gap: 16px !important; align-items: flex-start !important; margin-bottom: 24px !important; }
+          .history-stats { flex-direction: column !important; gap: 14px !important; padding: 14px 0 !important; }
+          .history-stats > div:nth-child(even) { height: 1px !important; width: 100% !important; margin: 2px 0 !important; }
+          .history-controls { flex-direction: column !important; align-items: stretch !important; gap: 14px !important; padding: 14px !important; margin-bottom: 24px !important; }
+          .history-filters { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; white-space: nowrap; padding-bottom: 4px; }
+          .history-filters::-webkit-scrollbar { display: none; }
+          .history-search-sort { flex-direction: column !important; min-width: 100% !important; gap: 10px !important; }
+          .history-search-sort input, .history-search-sort select { width: 100% !important; min-height: 44px; }
+          .history-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 14px !important; }
         }
       `}</style>
       <div className="history-container" style={{

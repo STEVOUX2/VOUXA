@@ -54,7 +54,7 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
           ),
         }}
       />
-      <div style={{ background: '#080808', minHeight: '100vh', padding: '120px 64px 80px', fontFamily: 'Inter, system-ui, sans-serif' }}>
+      <div className="public-profile-page" style={{ background: '#080808', minHeight: '100dvh', padding: '120px 64px 80px', fontFamily: 'Inter, system-ui, sans-serif' }}>
         <style>{`
           .fav-card {
             border-radius: 10px;
@@ -66,21 +66,26 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
             transform: translateY(-3px);
           }
           .playlist-card {
-          background: rgba(255,255,255,0.02);
-          border: 1px solid rgba(255,255,255,0.06);
-          border-radius: 14px;
-          padding: '20px';
-          transition: all 0.2s ease;
-        }
-        .playlist-card:hover {
-          background: rgba(255,255,255,0.04) !important;
-          transform: translateY(-2px);
-        }
+            background: rgba(255,255,255,0.02);
+            border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 14px;
+            padding: 20px;
+            transition: all 0.2s ease;
+          }
+          .playlist-card:hover {
+            background: rgba(255,255,255,0.04) !important;
+            transform: translateY(-2px);
+          }
+          @media (max-width: 768px) {
+            .public-profile-page { padding: max(84px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom)) !important; }
+            .public-profile-header { flex-direction: column !important; align-items: center !important; text-align: center !important; gap: 18px !important; padding: 22px 16px !important; margin-bottom: 32px !important; }
+            .public-profile-stats { width: 100%; justify-content: space-around !important; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 16px; }
+          }
       `}</style>
       <div style={{ maxWidth: '1100px', margin: '0 auto' }}>
         
         {/* Profile Header */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '32px', marginBottom: '56px', padding: '32px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '20px' }}>
+        <div className="public-profile-header" style={{ display: 'flex', alignItems: 'center', gap: '32px', marginBottom: '56px', padding: '32px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '20px' }}>
           <div style={{ width: '96px', height: '96px', borderRadius: '50%', background: 'linear-gradient(135deg, #7B1016, #5D0F14)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '36px', fontWeight: 800, color: '#F2F2F0', flexShrink: 0, overflow: 'hidden', border: '2px solid rgba(255,255,255,0.08)', boxShadow: '0 8px 24px rgba(123,16,22,0.3)' }}>
             {profile.avatar_url ? <img src={profile.avatar_url} alt={displayName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : displayName[0]?.toUpperCase()}
           </div>
@@ -90,7 +95,7 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
             {profile.bio && <p style={{ color: '#B9B9B9', fontSize: '14px', margin: 0, lineHeight: 1.6 }}>{profile.bio}</p>}
           </div>
           {/* Stats */}
-          <div style={{ display: 'flex', gap: '24px', flexShrink: 0 }}>
+          <div className="public-profile-stats" style={{ display: 'flex', gap: '24px', flexShrink: 0 }}>
             {[{ label: 'Watched', value: watchCount || 0 }, { label: 'Points', value: totalPoints }, { label: 'Reviews', value: reviews?.length || 0 }].map(stat => (
               <div key={stat.label} style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: '24px', fontWeight: 800, color: '#F2F2F0' }}>{Number(stat.value).toLocaleString()}</div>

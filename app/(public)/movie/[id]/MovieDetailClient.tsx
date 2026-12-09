@@ -506,27 +506,29 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
         .detail-cast { grid-template-columns: repeat(2, 1fr) !important; }
         .player-header { padding: 16px 24px !important; }
       }
+      .detail-hero-box { height: 100vh; height: 100dvh; min-height: 540px; }
       @media (max-width: 767px) {
         .detail-hero-content { padding: 0 16px 32px 16px !important; }
         .detail-hero-title { font-size: clamp(2rem, 8vw, 3rem) !important; margin-bottom: 12px !important; }
         .detail-section { padding: 32px 16px 0 !important; }
-        .detail-reviews { padding: 0 16px 48px !important; }
+        .detail-reviews { padding: 0 16px calc(108px + env(safe-area-inset-bottom)) !important; }
         .detail-cast { grid-template-columns: 1fr !important; }
         .detail-recs { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)) !important; gap: 12px !important; }
         .detail-buttons { gap: 8px !important; }
         .detail-buttons button { min-height: 44px !important; }
-        .detail-back-btn, .detail-mute-btn { top: 24px !important; }
+        .detail-back-btn, .detail-mute-btn { top: max(20px, env(safe-area-inset-top)) !important; }
         .detail-back-btn { left: 16px !important; }
         .detail-mute-btn { right: 16px !important; }
+        .detail-toast { bottom: calc(96px + env(safe-area-inset-bottom)) !important; left: 16px !important; right: 16px !important; text-align: center; }
         .player-header { padding: 12px 16px !important; flex-wrap: wrap !important; gap: 12px 0 !important; flex-direction: row !important; background: rgba(10,10,10,0.35) !important; backdrop-filter: blur(24px) !important; -webkit-backdrop-filter: blur(24px) !important; border-bottom: 1px solid rgba(255,255,255,0.08) !important; box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1) !important; }
         .player-header-center { position: static !important; transform: none !important; width: 100% !important; margin-top: 4px !important; order: 3; }
         .player-header-left { flex: 1; min-width: 0; }
         .player-header > button { order: 2; margin-left: auto; }
       }
     `}</style>
-    <div className="detail-layout" style={{ background: '#080808', minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif' }}>
+    <div className="detail-layout" style={{ background: '#080808', minHeight: '100dvh', fontFamily: 'Inter, system-ui, sans-serif' }}>
 
-      <div style={{ position: 'relative', width: '100%', height: '100vh', overflow: 'hidden' }}>
+      <div className="detail-hero-box" style={{ position: 'relative', width: '100%', overflow: 'hidden' }}>
 
         {trailerKey && trailerEmbedUrl && (
           <div style={{ 
@@ -946,7 +948,7 @@ export function MovieDetailClient({ initialMovie, initialTmdbDetail, initialSubt
       )}
 
       {toast && (
-        <div style={{
+        <div className="detail-toast" style={{
           position: 'fixed', bottom: '32px', right: '32px', zIndex: 1000,
           background: toast.type === 'error' ? 'rgba(123,16,22,0.92)' : 'rgba(15,15,15,0.92)',
           border: toast.type === 'error' ? '1px solid rgba(239,68,68,0.3)' : '1px solid rgba(255,255,255,0.08)',

@@ -22,7 +22,7 @@ export function WatchPartyLobby({ isLoggedIn }: { isLoggedIn: boolean }) {
   };
 
   return (
-    <div style={{ background: '#080808', minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '120px 24px 80px', position: 'relative', overflow: 'hidden' }}>
+    <div className="wp-lobby-page" style={{ background: '#080808', minHeight: '100dvh', fontFamily: 'Inter, system-ui, sans-serif', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '120px 24px 80px', position: 'relative', overflow: 'hidden' }}>
       
       {/* Ambient background */}
       <div style={{ position: 'absolute', top: '20%', left: '50%', transform: 'translateX(-50%)', width: '600px', height: '300px', background: 'radial-gradient(ellipse, rgba(123,16,22,0.12) 0%, transparent 70%)', pointerEvents: 'none' }} />
@@ -62,10 +62,23 @@ export function WatchPartyLobby({ isLoggedIn }: { isLoggedIn: boolean }) {
             text-align: center;
             line-height: 1.6;
           }
+          @media (max-width: 768px) {
+            .wp-lobby-page {
+              padding: max(84px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom)) !important;
+            }
+            .wp-lobby-card {
+              padding: 20px !important;
+              border-radius: 16px !important;
+            }
+            .wp-lobby-feature {
+              padding: 12px 8px !important;
+            }
+          }
           @media (max-width: 600px) {
             .features-grid {
               grid-template-columns: repeat(3, 1fr);
               gap: 8px;
+              margin-bottom: 28px;
             }
             .join-form {
               flex-direction: column;
@@ -80,7 +93,7 @@ export function WatchPartyLobby({ isLoggedIn }: { isLoggedIn: boolean }) {
             { icon: <MessageCircle size={24} color="#F2F2F0" />, label: 'Live Chat', sub: 'Real-time messages' },
             { icon: <Sparkles size={24} color="#F2F2F0" />, label: 'Reactions', sub: 'Interactive' },
           ].map(f => (
-            <div key={f.label} style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '14px', padding: '16px', textAlign: 'center', transition: 'all 0.3s' }} className="hover:bg-white/5 hover:-translate-y-1">
+            <div key={f.label} style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '14px', padding: '16px', textAlign: 'center', transition: 'all 0.3s' }} className="wp-lobby-feature hover:bg-white/5 hover:-translate-y-1">
               <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '8px' }}>{f.icon}</div>
               <div style={{ fontSize: '13px', fontWeight: 700, color: '#F2F2F0', marginBottom: '2px' }}>{f.label}</div>
               <div style={{ fontSize: '11px', color: '#7E7E7E' }}>{f.sub}</div>
@@ -89,7 +102,7 @@ export function WatchPartyLobby({ isLoggedIn }: { isLoggedIn: boolean }) {
         </div>
 
         {/* Join Room */}
-        <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '20px', padding: '32px' }}>
+        <div className="wp-lobby-card" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '20px', padding: '32px' }}>
           <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#F2F2F0', marginBottom: '20px' }}>Join an Existing Room</h2>
           <form onSubmit={handleJoin} className="join-form">
             <input

@@ -149,7 +149,7 @@ export default function PlaylistDetailClient({ playlist: initialPlaylist, initia
   };
 
   return (
-    <div style={{ background: '#080808', minHeight: '100vh', padding: '120px 64px 80px', fontFamily: 'Inter, system-ui, sans-serif', color: '#F2F2F0' }}>
+    <div className="playlist-detail-page" style={{ background: '#080808', minHeight: '100dvh', padding: '120px 64px 80px', fontFamily: 'Inter, system-ui, sans-serif', color: '#F2F2F0' }}>
       <style>{`
         @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
         .remove-btn {
@@ -159,12 +159,23 @@ export default function PlaylistDetailClient({ playlist: initialPlaylist, initia
         .item-card:hover .remove-btn {
           opacity: 1;
         }
+        @media (hover: none) {
+          .remove-btn {
+            opacity: 1 !important;
+          }
+        }
+        @media (max-width: 768px) {
+          .playlist-detail-page { padding: max(84px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom)) !important; }
+          .playlist-hero-card { flex-direction: column !important; align-items: flex-start !important; gap: 18px !important; padding: 20px !important; }
+          .playlist-hero-card h1 { font-size: 24px !important; }
+          .playlist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 14px !important; }
+        }
       `}</style>
       
       <div style={{ maxWidth: '900px', margin: '0 auto' }}>
         
         {/* Breadcrumb */}
-        <div style={{ marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
             <Link href={`/u/${authorProfile.username}`} style={{ color: '#7E7E7E', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>
               @{authorProfile.username}
@@ -186,7 +197,7 @@ export default function PlaylistDetailClient({ playlist: initialPlaylist, initia
         </div>
 
         {/* Playlist Header Card */}
-        <div style={{ display: 'flex', gap: '32px', marginBottom: '40px', padding: '32px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '20px', alignItems: 'center', position: 'relative', overflow: 'hidden' }}>
+        <div className="playlist-hero-card" style={{ display: 'flex', gap: '32px', marginBottom: '40px', padding: '32px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '20px', alignItems: 'center', position: 'relative', overflow: 'hidden' }}>
           {/* Cover Art */}
           <div style={{ 
             width: '100px', height: '100px', borderRadius: '20px', 
@@ -285,7 +296,7 @@ export default function PlaylistDetailClient({ playlist: initialPlaylist, initia
             <p style={{ color: '#7E7E7E', fontSize: '15px', margin: 0 }}>This playlist doesn't have any items yet.</p>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '20px' }}>
+          <div className="playlist-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '20px' }}>
             {items.map((item: any) => {
               const posterUrl = item.poster_path ? `https://image.tmdb.org/t/p/w342${item.poster_path}` : '';
               const href = item.media_type === 'tv' ? `/tv/${item.tmdb_id}` : `/movie/${item.tmdb_id}`;

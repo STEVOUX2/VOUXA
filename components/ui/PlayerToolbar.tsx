@@ -16,8 +16,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Subtitles,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import type { ServerCapabilities } from '@/lib/utils/serverCapabilities';
 import styles from './PlayerToolbar.module.css';
@@ -104,7 +102,6 @@ export function PlayerToolbar({
 
   const canPlayPause = capabilities ? capabilities.canPlayPause : canRemoteControl;
   const canSeek = capabilities ? capabilities.canSeek : canRemoteControl;
-  const canVolume = capabilities ? capabilities.canVolume : false;
   const canSpeed = capabilities ? capabilities.canSpeed : false;
 
   useEffect(() => {
@@ -174,16 +171,6 @@ export function PlayerToolbar({
           title="Forward 10s without clicking player (→ / L)"
         >
           <RotateCw size={16} />
-        </button>
-      )}
-      {canVolume && onToggleMute && (
-        <button
-          className={styles.iconButton}
-          onClick={onToggleMute}
-          aria-label={isMuted ? 'Unmute video' : 'Mute video'}
-          title={isMuted ? 'Unmute without clicking player (M)' : 'Mute without clicking player (M)'}
-        >
-          {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
         </button>
       )}
       {canSpeed && onChangeSpeed && (

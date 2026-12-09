@@ -126,8 +126,11 @@ export default function AdminSidebar({ email }: AdminSidebarProps) {
     <>
       {/* Mobile Toggle */}
       <button 
+        type="button"
+        aria-label="Open admin navigation"
         onClick={() => setIsMobileOpen(true)}
-        className="md:hidden fixed top-4 left-4 z-40 p-2 bg-surface-light rounded-lg border border-vborder text-primary shadow-lg"
+        style={{ top: 'max(14px, env(safe-area-inset-top))' }}
+        className="md:hidden fixed left-4 z-40 min-w-[44px] min-h-[44px] flex items-center justify-center p-2 bg-surface-light rounded-xl border border-vborder text-primary shadow-lg"
       >
         <MenuIcon />
       </button>

@@ -6,7 +6,7 @@ import { sendPartyMessage, updatePartyStatus } from '@/app/actions/user';
 import { getWatchPartyServers, resolveWatchPartyUrl, sendWatchPartySyncCommand } from '@/lib/utils/cinesrc';
 import { usePlayerShield } from '@/lib/hooks/usePlayerShield';
 import { PlayerShieldNotice } from '@/components/ui/PlayerShieldNotice';
-import { Pause, Play, RotateCcw, RotateCw, ShieldAlert, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
+import { Pause, Play, RotateCcw, RotateCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 
 const REACTION_EMOJIS = ['🔥', '😂', '😍', '👏', '😱', '🎉', '💀', '🤯', '❤️', '🍿'];
 
@@ -324,12 +324,15 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
       <style>{`
         .wp-chat-sidebar { width: 340px; position: relative; }
         @media (max-width: 768px) {
-          .wp-top-bar { height: auto !important; padding: 12px !important; flex-wrap: wrap !important; gap: 12px !important; }
+          .wp-top-bar { height: auto !important; padding: max(12px, env(safe-area-inset-top)) 12px 12px !important; flex-wrap: wrap !important; gap: 10px !important; }
           .wp-top-bar-center { width: 100% !important; justify-content: space-between !important; order: 3; }
           .wp-chat-sidebar { position: fixed !important; top: 0; bottom: 0; right: 0; left: 0; width: 100vw !important; max-width: 100vw !important; z-index: 9999 !important; transform: translateX(100%); transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
           .wp-chat-sidebar.open { transform: translateX(0); }
           .wp-mobile-chat-toggle { display: flex !important; }
           .wp-mobile-chat-close { display: flex !important; }
+          .wp-reactions-bar { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+          .wp-reactions-bar::-webkit-scrollbar { display: none; }
+          .wp-chat-input-wrap { padding-bottom: max(12px, env(safe-area-inset-bottom)) !important; }
         }
         .wp-mobile-chat-toggle { display: none; align-items: center; justify-content: center; background: rgba(8,8,8,0.5); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(123,16,22,0.8); border-radius: 50%; width: 42px; height: 42px; color: #F2F2F0; cursor: pointer; flex-shrink: 0; box-shadow: 0 4px 12px rgba(123,16,22,0.2); }
         .wp-mobile-chat-close { display: none; align-items: center; justify-content: center; background: transparent; border: none; color: #7E7E7E; cursor: pointer; padding: 4px; border-radius: 4px; }
@@ -403,16 +406,6 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
               >
                 <RotateCw size={13} />
               </button>
-              {wpCapabilities.canVolume && (
-                <button
-                  onClick={toggleMute}
-                  title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
-                  aria-label={isMuted ? 'Unmute party' : 'Mute party'}
-                  style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', padding: '6px 8px', color: '#F2F2F0', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
-                >
-                  {isMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                </button>
-              )}
               {wpCapabilities.canSpeed && (
                 <button
                   onClick={() => {
@@ -697,7 +690,7 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
 
           {/* Reaction bar */}
           <div style={{ padding: '8px 12px', borderTop: '1px solid rgba(255,255,255,0.05)', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <div style={{ display: 'flex', gap: '6px' }}>
+            <div className="wp-reactions-bar" style={{ display: 'flex', gap: '6px' }}>
               {REACTION_EMOJIS.map(emoji => (
                 <button key={emoji} onClick={() => handleReaction(emoji)} style={{ background: 'none', border: 'none', fontSize: '20px', cursor: 'pointer', padding: '4px 6px', borderRadius: '8px', transition: 'background 0.15s, transform 0.15s' }}
                   onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.08)'; (e.currentTarget as HTMLElement).style.transform = 'scale(1.3)'; }}
@@ -708,7 +701,7 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
           </div>
 
           {/* Chat input */}
-          <div style={{ padding: '12px', borderTop: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
+          <div className="wp-chat-input-wrap" style={{ padding: '12px', borderTop: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
             <form onSubmit={handleSend} style={{ display: 'flex', gap: '8px' }}>
               <input
                 ref={inputRef}
@@ -716,7 +709,7 @@ export function WatchPartyRoom({ party, initialMessages, initialMembers, current
                 onChange={e => setInput(e.target.value)}
                 placeholder="Say something..."
                 maxLength={300}
-                style={{ flex: 1, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: '#ECE8DD', padding: '10px 14px', borderRadius: '10px', fontSize: '13px', fontFamily: 'Inter, sans-serif', outline: 'none' }}
+                style={{ flex: 1, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: '#ECE8DD', padding: '10px 14px', borderRadius: '10px', fontSize: '16px', fontFamily: 'Inter, sans-serif', outline: 'none' }}
                 onFocus={e => e.currentTarget.style.borderColor = 'rgba(123,16,22,0.5)'}
                 onBlur={e => e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)'}
               />

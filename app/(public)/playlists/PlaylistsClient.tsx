@@ -59,20 +59,32 @@ export default function PlaylistsClient({ initialPlaylists, username }: { initia
   ];
 
   return (
-    <div style={{ background: '#080808', minHeight: '100vh', padding: '120px 64px 80px', fontFamily: 'Inter, system-ui, sans-serif', color: '#F2F2F0', boxSizing: 'border-box' }}>
+    <div className="playlists-page" style={{ background: '#080808', minHeight: '100dvh', padding: '120px 64px 80px', fontFamily: 'Inter, system-ui, sans-serif', color: '#F2F2F0', boxSizing: 'border-box' }}>
+      <style>{`
+        @media (max-width: 768px) {
+          .playlists-page { padding: max(84px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom)) !important; }
+          .playlists-header { flex-direction: column !important; align-items: stretch !important; gap: 14px !important; margin-bottom: 24px !important; }
+          .playlists-header h1 { font-size: 26px !important; }
+          .playlists-new-btn { width: 100% !important; justify-content: center !important; min-height: 46px !important; }
+          .playlists-grid { grid-template-columns: 1fr !important; gap: 14px !important; }
+          .playlist-modal-overlay { padding: 0 !important; align-items: flex-end !important; }
+          .playlist-modal-card { border-radius: 20px 20px 0 0 !important; max-width: 100% !important; padding: 22px 18px max(24px, env(safe-area-inset-bottom)) !important; max-height: 92dvh !important; overflow-y: auto !important; }
+        }
+      `}</style>
       <div style={{ maxWidth: '1200px', margin: '0 auto', width: '100%' }}>
         
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '40px', flexWrap: 'wrap', gap: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div className="playlists-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '40px', flexWrap: 'wrap', gap: '20px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
             <h1 style={{ fontSize: '36px', fontWeight: 800, margin: 0, letterSpacing: '-0.02em' }}>My Playlists</h1>
-            <span style={{ background: 'rgba(123, 16, 22, 0.2)', color: '#7B1016', padding: '4px 12px', borderRadius: '20px', fontSize: '14px', fontWeight: 600, border: '1px solid rgba(123, 16, 22, 0.3)' }}>
+            <span style={{ background: 'rgba(123, 16, 22, 0.2)', color: '#ff6b6b', padding: '4px 12px', borderRadius: '20px', fontSize: '13px', fontWeight: 600, border: '1px solid rgba(123, 16, 22, 0.3)' }}>
               {playlists.length} {playlists.length === 1 ? 'Playlist' : 'Playlists'}
             </span>
           </div>
           <button 
+            className="playlists-new-btn"
             onClick={() => setShowCreate(true)} 
-            style={{ background: '#7B1016', border: 'none', color: '#fff', padding: '12px 24px', borderRadius: '8px', fontWeight: 600, fontSize: '15px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontFamily: 'Inter, sans-serif', transition: 'background 0.2s' }}
+            style={{ background: '#7B1016', border: 'none', color: '#fff', padding: '12px 24px', borderRadius: '10px', fontWeight: 600, fontSize: '15px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontFamily: 'Inter, sans-serif', transition: 'background 0.2s' }}
             onMouseEnter={e => e.currentTarget.style.background = '#98141C'}
             onMouseLeave={e => e.currentTarget.style.background = '#7B1016'}
           >
@@ -97,7 +109,7 @@ export default function PlaylistsClient({ initialPlaylists, username }: { initia
             </button>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
+          <div className="playlists-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
             {playlists.map((pl: any, idx: number) => {
               const defaultGradient = gradients[idx % gradients.length];
               const gradientsMap: Record<string, string> = {
@@ -188,8 +200,8 @@ export default function PlaylistsClient({ initialPlaylists, username }: { initia
 
       {/* Create Modal */}
       {showCreate && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)', padding: '20px' }}>
-          <div style={{ width: '100%', maxWidth: '480px', background: '#111', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '16px', padding: '32px', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)' }}>
+        <div className="playlist-modal-overlay" style={{ position: 'fixed', inset: 0, zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.85)', WebkitBackdropFilter: 'blur(8px)', backdropFilter: 'blur(8px)', padding: '20px' }}>
+          <div className="playlist-modal-card" style={{ width: '100%', maxWidth: '480px', background: '#111', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '16px', padding: '32px', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
               <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#F2F2F0', margin: 0 }}>Create Playlist</h2>
               <button onClick={() => setShowCreate(false)} style={{ background: 'transparent', border: 'none', color: '#7E7E7E', cursor: 'pointer', display: 'flex', padding: '4px' }}>

@@ -109,14 +109,16 @@ export default function WatchlistClient({ initialItems }: WatchlistClientProps) 
     }}>
       <style>{`
         @media (max-width: 768px) {
-          .watchlist-page { padding: 100px 16px 40px !important; }
+          .watchlist-page { padding: max(84px, env(safe-area-inset-top)) 16px calc(114px + env(safe-area-inset-bottom)) !important; min-height: 100dvh !important; }
           .watchlist-header { flex-direction: column !important; align-items: flex-start !important; gap: 12px !important; }
-          .watchlist-stats { flex-direction: column !important; gap: 12px !important; margin-bottom: 24px !important; }
-          .watchlist-controls { flex-direction: column !important; align-items: stretch !important; gap: 16px !important; }
-          .watchlist-filters { overflow-x: auto; white-space: nowrap; padding-bottom: 8px; }
-          .watchlist-search-sort { flex-direction: column !important; }
-          .watchlist-search-sort input, .watchlist-search-sort select { width: 100% !important; }
-          .watchlist-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)) !important; gap: 16px !important; }
+          .watchlist-stats { flex-direction: row !important; flex-wrap: wrap !important; gap: 16px !important; margin-bottom: 24px !important; }
+          .watchlist-controls { flex-direction: column !important; align-items: stretch !important; gap: 14px !important; margin-bottom: 24px !important; }
+          .watchlist-filters { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; white-space: nowrap; padding-bottom: 4px; }
+          .watchlist-filters::-webkit-scrollbar { display: none; }
+          .watchlist-filters button { flex-shrink: 0 !important; padding: 8px 16px !important; min-height: 40px; }
+          .watchlist-search-sort { flex-direction: column !important; gap: 10px !important; }
+          .watchlist-search-sort input, .watchlist-search-sort select { width: 100% !important; min-height: 44px; }
+          .watchlist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 14px !important; }
         }
       `}</style>
       <div style={{ maxWidth: '1400px', margin: '0 auto' }}>

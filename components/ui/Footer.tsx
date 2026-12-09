@@ -14,7 +14,7 @@ export function Footer() {
   }
 
   return (
-    <footer style={{ 
+    <footer className="site-footer" style={{ 
       background: '#080808', 
       borderTop: '1px solid rgba(255,255,255,0.03)', 
       padding: '80px 24px 32px', 
@@ -32,6 +32,11 @@ export function Footer() {
       {/* Main Links */}
       <div style={{ display: 'flex', gap: '28px', flexWrap: 'wrap', justifyContent: 'center', marginBottom: '56px' }}>
         <style>{`
+          @media (max-width: 768px) {
+            .site-footer {
+              padding: 48px 18px calc(112px + env(safe-area-inset-bottom)) !important;
+            }
+          }
           .footer-link {
             color: #B9B9B9;
             font-size: 13px;
